@@ -154,7 +154,7 @@ class Game:
                 self.audio.play('confirm', 0.3)
                 for i in range(8): a = random.random() * 6.28; self.fx.append(dict(kind='spark', x=ev[1][0], y=ev[1][1], vx=math.cos(a) * 1.1, vy=math.sin(a) * 1.1, vz=random.uniform(40, 100), age=0, life=0.8))
             elif k == 'smash':
-                self.audio.play('chop', 0.5)
+                self.audio.play('thud', 0.6)
                 for i in range(6): self.fx.append(dict(kind='puff', x=ev[1][0] + random.uniform(-0.3, 0.3), y=ev[1][1] + random.uniform(-0.3, 0.3), age=0, life=0.9))
             elif k == 'raid_end': self.audio.play('fanfare', 0.55); self.alert_t = 0
             elif k == 'migrant': self.audio.play('chime', 0.5)
@@ -511,7 +511,7 @@ class Game:
             if len(w.pawns) > 21: draw_text(S, '+%d more (Tab)' % (len(w.pawns) - 21), (12 + 21 * 57 + 6, 86), 18, GREY)
         # ---- raid alert banner
         if w.raiders:
-            bw = 470; br = pg.Rect(W // 2 - bw // 2, 58, bw, 56)
+            bw = 470; br = pg.Rect(W // 2 - bw // 2, 126, bw, 56)
             S.blit(nine('panel_alert', br.w, br.h, 30), br.topleft)
             ic = self.uiscaled('icon_raider', (44, 44)); S.blit(ic, (br.x + 16, br.y + 6))
             pulse = 0.75 + 0.25 * math.sin(self.t * 6)
@@ -526,7 +526,7 @@ class Game:
         r = pg.Rect(12, H - 196, 320, 118); S.blit(nine('bar_frame', r.w, r.h, 10), r.topleft)
         msgs = w.log[-4:]
         for i, (t, m, kind) in enumerate(msgs):
-            col = {'good': (170, 255, 150), 'bad': (255, 140, 120)}.get(kind, CREAM); draw_text(S, m[:42], (r.x + 14, r.y + 10 + i * 24), 18, col)
+            col = {'good': (170, 255, 150), 'bad': (255, 140, 120)}.get(kind, CREAM); draw_text(S, m if len(m) <= 42 else m[:41] + '…', (r.x + 14, r.y + 10 + i * 24), 18, col)
         # ---- toolbar
         S.blit(nine('bar_frame', W, 78, 10), (0, H - 74))
         tabs = (('orders', 'axe', 'Orders (designate work)'), ('zones', 'crate', 'Zones'), ('build', 'hammer', 'Architect (build)'))
@@ -633,6 +633,13 @@ def main():
         if '--menu' in a: g.draw(); pg.image.save(screen, arg('--shot')); return
         g.start_game(); w = g.world; g.zi = int(arg('--zoom', 0))
         if '--demo' in a: w.demo_orders()
+        if '--pawns' in a:
+            for k in range(int(arg('--pawns')) - len(w.pawns)):
+                for _ in range(40):
+                    t = (20 + random.randint(-6, 6), 21 + random.randint(-5, 5))
+                    if w.passable(*t):
+                        p = sim.Pawn(sim.MIGRANT_NAMES[k % len(sim.MIGRANT_NAMES)], ('zippy', 'tangy', 'pip')[k % 3], t[0] + 0.5, t[1] + 0.5)
+                        w.pawns.append(p); break
         if '--raid' in a:
             w.time_h = 30.0; w.next_raid = 0.01; w.step(1 / 30.0)
             for k, r in enumerate(w.raiders):      # stage the fight on-camera for screenshots

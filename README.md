@@ -4,6 +4,12 @@ v0.0.0.1:
 v0.1.0.0:
 - First playable isometric version (PyGame, run `python lemo.py`): one 40x40 floating-island map "Meadow Basin", a fruit-basket wagon embark with three lemons (Zippy, Tangy, Pip), RimWorld-style designations / zones / construction / jobs / needs / mood, a day-night cycle, pets and wildlife.
 - Art: key-art concepts, procedural high-poly meshes rendered to sprites by the in-house `tools/mbse3d.py` pipeline (1416 lemon animation frames, flora, wagon, buildings, fauna, baked shadows), baked painterly island ground with cliffs, gilded UI kit, 3D icons, VFX, plus synthesized SFX and music (`tools/`).
+v0.2.0.0 "Defense & Growth":
+- Ouran Republic raids: a wealth-scaled raid director sends war-painted orange raiders (new procedural model: leaf mohawk, pauldron, citrus-slice shield, candy-glass spear; 216 walk/idle/thrust/downed frames) from the map edge. They fight lemons, smash buildings and steal from the wagon; lemons auto-defend with new spear combat loops (merged into all three colonist atlases). Health, downed/recovery, routs with loot drops, raid alert banner, clash/juice VFX and a synthesized combat SFX kit (horn, clash, thud, fanfare, chime, whimper).
+- Persistence: F5/F9 quick save/load, dawn autosave, menu Continue (JSON snapshots in `./saves`).
+- Colony growth: migrant lemons join a happy, well-fed colony up to the 30-lemon cap; compact portrait HUD and paged work-priority panel scale with the colony.
+- Art quality pass: cycad palms remade (ringed flared trunk, 13 dense pinnate fronds, crown spears, candy coconuts), campfire flames remade as layered teardrop fire with a toasted-marshmallow ring and restrained light wash; event log no longer overlaps the Architect tray.
+- Dev pipeline: all preview renders now write to `./visual-preview` (repo-relative); new `tools/orange_model.py`, `render_raiders.py`, `render_spear.py`, `atlas.unpack`, `--raid`/`--pawns` screenshot flags; `tools/test_v02.py` covers raids, saves, migrants and the scaled HUD.
 
 ---
 [Important: do NOT change anything below this line in the following document.]
