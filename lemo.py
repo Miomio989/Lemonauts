@@ -360,7 +360,7 @@ class Game:
         if p.carry:
             k, c = p.carry; self.world_a.draw(S, 'item_' + k, sx, sy - 82 * z, z * 1.0)
         # name tag + mood
-        ty = sy - 104 * z - oy; mood = p.mood; col = (120, 235, 110) if mood > 0.6 else (250, 210, 80) if mood > 0.35 else (255, 90, 80)
+        ty = sy - (64 if p.anim == 'sleep' else 104) * z - oy; mood = p.mood; col = (120, 235, 110) if mood > 0.6 else (250, 210, 80) if mood > 0.35 else (255, 90, 80)
         t = text(p.name, 20, CREAM); S.blit(t, (sx - t.get_width() / 2, ty - 6)); pg.draw.rect(S, (30, 18, 22), (sx - 22, ty + 15, 44, 6), border_radius=3); pg.draw.rect(S, col, (sx - 21, ty + 16, int(42 * mood), 4), border_radius=2)
         if p.needs['food'] < 0.25: self.glyph(S, 'heart', sx + 26, ty, 0.5, (255, 255, 255)) if False else draw_text(S, '!', (sx + 30, ty - 2), 26, (255, 120, 90))
     def draw_critter(self, c, sx, sy):
