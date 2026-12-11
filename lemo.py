@@ -28,6 +28,7 @@ class Game:
         self.screen = screen; self.clock = pg.time.Clock(); t0 = time.time()
         self.lem = {v: Atlas('lemon_' + v) for v in ('zippy', 'tangy', 'pip')}
         self.world_a = Atlas('world'); self.shadow_a = Atlas('world_shadow'); self.fauna = Atlas('fauna')
+        self.raid_a = Atlas('raid_orange'); self.rshadow = pg.image.load(A('sprites', 'raider_shadow.png')).convert_alpha()
         self.ground_raw = pg.image.load(A('ground', 'ground.png')).convert_alpha(); self.ground_cache = {}
         self.lshadow = pg.image.load(A('sprites', 'lemon_shadow.png')).convert_alpha()
         import json
@@ -45,6 +46,7 @@ class Game:
         self.audio = Audio(); self.mode = 'menu'; self.world = None; self.cam = [OX, OY + N * 12]; self.zi = 0; self.mouse = (0, 0)
         self.hot = []; self.tool = None; self.tab = None; self.sel = None; self.drag = None; self.fx = []; self.tip = None; self.axis = 0; self.show_work = False
         self.help_t = 14.0; self.mdrag = None; self.last_click = 0; self.ambient_t = 0; self.t = 0.0; self.fps_t = 0; self.shots = 0
+        self.last_day = 1; self.alert_t = 0.0; self.work_page = 0
         print('assets loaded in %.1fs' % (time.time() - t0))
     # ------------------------------------------------------------------ helpers
     @property
@@ -80,7 +82,24 @@ class Game:
         return self.scaled_ui[k]
     # ------------------------------------------------------------------ main loop
     def start_game(self):
-        self.world = sim.World(); self.mode = 'play'; self.cam = [OX + 24, OY + 20.5 * 48 - 40]; self.sel = None; self.audio.music_play('day')
+        self.world = sim.World(); self.mode = 'play'; self.cam = [OX + 24, OY + 20.5 * 48 - 40]; self.sel = None; self.last_day = 1; self.audio.music_play('day')
+    def save_path(self, auto=False):
+        return os.path.join(os.path.dirname(os.path.abspath(__file__)), 'saves', 'auto.json' if auto else 'quick.json')
+    def quick_save(self, auto=False):
+        if not self.world: return
+        sim.save_game(self.world, self.save_path(auto))
+        self.world.say('Autosaved at dawn.' if auto else 'Game saved (F9 to load).', 'info')
+        if not auto: self.audio.play('confirm', 0.3)
+    def quick_load(self):
+        path = self.save_path()
+        if not os.path.exists(path): path = self.save_path(True)
+        if not os.path.exists(path):
+            if self.world: self.world.say('No save found yet.', 'bad')
+            return
+        self.world = sim.load_game(path); self.mode = 'play'; self.sel = None; self.tool = None; self.tab = None; self.fx = []
+        self.last_day = self.world.day; self.cam = [OX + 24, OY + 20.5 * 48 - 40]
+        self.audio.music_play('night' if self.world.is_night() else 'day'); self.audio.play('confirm', 0.4)
+        self.world.say('Game loaded.', 'info')
     def run(self):
         while True:
             dt = min(self.clock.tick(60) / 1000.0, 0.05); self.t += dt
@@ -93,6 +112,8 @@ class Game:
         for c in self.cloud_state: c[0] += c[4] * dt; c[0] = c[0] if c[0] < W + 100 else -460
         if self.mode != 'play': return
         w = self.world; w.update(dt)
+        if w.day != self.last_day: self.last_day = w.day; self.quick_save(auto=True)
+        self.alert_t = max(0, self.alert_t - dt)
         keys = pg.key.get_pressed(); sp = 700 * dt / self.z; mx, my = self.mouse
         dx = (keys[pg.K_d] or keys[pg.K_RIGHT]) - (keys[pg.K_a] or keys[pg.K_LEFT]); dy = (keys[pg.K_s] or keys[pg.K_DOWN]) - (keys[pg.K_w] or keys[pg.K_UP])
         if pg.mouse.get_focused() and not self.mdrag:
@@ -122,6 +143,21 @@ class Game:
             elif k == 'hit':
                 t, kind = ev[1], ev[2]; self.audio.play({'chop': 'chop', 'mine': 'mine', 'harvest': 'harvest', 'build': 'hammer', 'cook': 'hammer'}[kind], 0.35)
                 for i in range(3): a = random.random() * 6.28; self.fx.append(dict(kind='chip', x=ev[3].x + math.cos(ev[3].facing) * 0.6, y=ev[3].y + math.sin(ev[3].facing) * 0.6, vx=math.cos(a) * 0.7, vy=math.sin(a) * 0.7, vz=random.uniform(40, 90), age=0, life=0.6, c=(150, 210, 110) if kind == 'harvest' else (250, 235, 200) if kind == 'mine' else (200, 150, 90)))
+            elif k == 'raid': self.alert_t = 6.0; self.audio.play('alarm', 0.6)
+            elif k == 'clash':
+                self.audio.play('clash' if ev[2] != 'steal' else 'cancel', 0.4)
+                col = (255, 150, 40) if ev[2] == 'raider' else (255, 230, 90) if ev[2] == 'lemon' else (200, 150, 90)
+                for i in range(5): a = random.random() * 6.28; self.fx.append(dict(kind='chip', x=ev[1][0], y=ev[1][1], vx=math.cos(a) * 0.8, vy=math.sin(a) * 0.8, vz=random.uniform(50, 110), age=0, life=0.55, c=col))
+                self.fx.append(dict(kind='spark', x=ev[1][0], y=ev[1][1], vx=0, vy=0, vz=60, age=0, life=0.4))
+            elif k == 'downed': self.audio.play('whimper', 0.5)
+            elif k == 'rout':
+                self.audio.play('confirm', 0.3)
+                for i in range(8): a = random.random() * 6.28; self.fx.append(dict(kind='spark', x=ev[1][0], y=ev[1][1], vx=math.cos(a) * 1.1, vy=math.sin(a) * 1.1, vz=random.uniform(40, 100), age=0, life=0.8))
+            elif k == 'smash':
+                self.audio.play('chop', 0.5)
+                for i in range(6): self.fx.append(dict(kind='puff', x=ev[1][0] + random.uniform(-0.3, 0.3), y=ev[1][1] + random.uniform(-0.3, 0.3), age=0, life=0.9))
+            elif k == 'raid_end': self.audio.play('fanfare', 0.55); self.alert_t = 0
+            elif k == 'migrant': self.audio.play('chime', 0.5)
             elif k == 'heart': self.audio.play('giggle_%d' % random.randint(0, 2), 0.3); self.fx.append(dict(kind='glyph', g='heart', x=ev[1][0], y=ev[1][1], age=0, life=1.6))
             elif k == 'note': self.fx.append(dict(kind='glyph', g='note', x=ev[1][0] + random.uniform(-0.3, 0.3), y=ev[1][1], age=0, life=1.8))
         w.events.clear()
@@ -131,6 +167,8 @@ class Game:
     def handle(self, e):
         if e.type == pg.KEYDOWN:
             if e.key == pg.K_F12: self.screenshot(); return
+            if e.key == pg.K_F5 and self.mode == 'play': self.quick_save(); return
+            if e.key == pg.K_F9: self.quick_load(); return
             if self.mode == 'menu':
                 if e.key in (pg.K_RETURN, pg.K_SPACE): self.start_game()
                 if e.key == pg.K_ESCAPE: return 'quit'
@@ -210,6 +248,7 @@ class Game:
     def pawn_sprite(self, p):
         v = p.variant; a = self.lem[v]; d8 = int(round(p.facing / (math.pi / 4))) % 8; d4 = int(round(p.facing / (math.pi / 2))) % 4
         an = p.anim
+        if p.downed: return a, 'sleep_0_%d' % (int(p.t * 1.5) % 4)
         if an == 'walk': return a, 'walk_%d_%d' % (d8, int(p.walk / 0.804 * 12) % 12)
         if an == 'dance': return a, 'dance_%d_%d' % (0, int(p.t * 12) % 16)
         if an == 'eat': return a, 'eat_%d_%d' % (0, int(p.t * 8) % 12)
@@ -296,6 +335,12 @@ class Game:
                 sh = self.lshadow if z == 1.0 else self.tinted('lsh', self.lshadow, (255, 255, 255)); S.blit(sh, (sx - sh.get_width() / 2 * (1 if z == 1.0 else 1), sy - sh.get_height() * 0.5))
             dl.append((p.x + p.y + 0.02, 'pawn', None, p.x, p.y, p))
         for c in w.critters: dl.append((c.x + c.y, 'crit', None, c.x, c.y, c))
+        for r in w.raiders:
+            sx, sy = self.w2s(r.x, r.y)
+            if in_view(sx, sy):
+                if not r.downed:
+                    sh = self.rshadow if z == 1.0 else self.tinted('rsh', self.rshadow, (255, 255, 255)); S.blit(sh, (sx - sh.get_width() / 2, sy - sh.get_height() * 0.5))
+                dl.append((r.x + r.y + 0.03, 'raider', None, r.x, r.y, r))
         dl.sort(key=lambda d: d[0])
         for d in dl:
             kind = d[1]; sx, sy = self.w2s(d[3], d[4])
@@ -307,6 +352,7 @@ class Game:
             elif kind == 'bld': self.draw_building(d, sx, sy)
             elif kind == 'pawn': self.draw_pawn(d[5], sx, sy)
             elif kind == 'crit': self.draw_critter(d[5], sx, sy)
+            elif kind == 'raider': self.draw_raider(d[5], sx, sy)
         # flames + lights
         lights = []
         for b in w.building('campfire'):
@@ -362,7 +408,22 @@ class Game:
         # name tag + mood
         ty = sy - (64 if p.anim == 'sleep' else 104) * z - oy; mood = p.mood; col = (120, 235, 110) if mood > 0.6 else (250, 210, 80) if mood > 0.35 else (255, 90, 80)
         t = text(p.name, 20, CREAM); S.blit(t, (sx - t.get_width() / 2, ty - 6)); pg.draw.rect(S, (30, 18, 22), (sx - 22, ty + 15, 44, 6), border_radius=3); pg.draw.rect(S, col, (sx - 21, ty + 16, int(42 * mood), 4), border_radius=2)
+        if p.hp < p.maxhp or p.downed:
+            pg.draw.rect(S, (30, 18, 22), (sx - 22, ty + 23, 44, 5), border_radius=2); pg.draw.rect(S, (255, 90, 70), (sx - 21, ty + 24, int(42 * max(0, p.hp / p.maxhp)), 3), border_radius=2)
         if p.needs['food'] < 0.25: self.glyph(S, 'heart', sx + 26, ty, 0.5, (255, 255, 255)) if False else draw_text(S, '!', (sx + 30, ty - 2), 26, (255, 120, 90))
+    def draw_raider(self, r, sx, sy):
+        S = self.screen; z = self.z; a = self.raid_a
+        d8 = int(round(r.facing / (math.pi / 4))) % 8; d4 = int(round(r.facing / (math.pi / 2))) % 4
+        if r.downed: nm = 'downed_0_%d' % (int(r.t * 1.5) % 4)
+        elif r.state == 'fight': nm = 'attack_%d_%d' % (d4, int(r.t * 10) % 12)
+        elif r.path: nm = 'walk_%d_%d' % (d8, int(r.walk / 0.804 * 12) % 12)
+        else: nm = 'idle_%d_%d' % (d8, int(r.t * 6) % 8)
+        if not a.has(nm): nm = 'idle_0_0'
+        a.draw(S, nm, sx, sy, z)
+        ty = sy - (76 if r.downed else 122) * z
+        t = text(r.name, 18, (255, 190, 150)); S.blit(t, (sx - t.get_width() / 2, ty))
+        pg.draw.rect(S, (30, 18, 22), (sx - 22, ty + 20, 44, 6), border_radius=3)
+        pg.draw.rect(S, (255, 90, 70), (sx - 21, ty + 21, int(42 * max(0, r.hp / r.maxhp)), 4), border_radius=2)
     def draw_critter(self, c, sx, sy):
         S = self.screen; z = self.z
         sh = pg.Surface((int(54 * z), int(24 * z)), pg.SRCALPHA); pg.draw.ellipse(sh, (30, 20, 60, 80), sh.get_rect()); S.blit(sh, (sx - sh.get_width() / 2, sy - sh.get_height() / 2))
@@ -385,6 +446,8 @@ class Game:
             else: pg.draw.circle(S, f['c'], (int(sx), int(sy - zz * z - 18 * z)), max(1, int(3 * (1 - a))))
         elif f['kind'] == 'glyph':
             sx, sy = self.w2s(f['x'], f['y']); im = ui_img('glyph_' + f['g']); s = im.copy(); s.set_alpha(int(255 * (1 - a ** 2))); s = pg.transform.smoothscale(s, (28, 28)); S.blit(s, (sx - 14 + math.sin(a * 9) * 6, sy - 96 * z - a * 50))
+        elif f['kind'] == 'puff':
+            sx, sy = self.w2s(f['x'], f['y']); im = self.puffs[int(f['age'] * 6) % 3]; k = (0.6 + a * 0.9) * z; s = pg.transform.smoothscale(im, (max(2, int(im.get_width() * k)), max(2, int(im.get_height() * k)))); s = s.copy(); s.set_alpha(int(200 * (1 - a))); S.blit(s, (sx - s.get_width() / 2, sy - 30 * z - a * 26 - s.get_height() / 2))
     # ------------------------------------------------------------------ drawing: UI
     def draw(self):
         S = self.screen; self.hot = []; self.tip = None
@@ -425,20 +488,45 @@ class Game:
         for i, (g, sp, tip) in enumerate((('pause', 0, 'Pause (Space)'), ('play', 1, 'Normal speed (1)'), ('fast', 2, 'Fast (2)'), ('fast3', 3, 'Ultra fast (3)'))):
             act = (w.paused and sp == 0) or (not w.paused and w.speed == sp and sp > 0)
             self.orb(W - 190 + i * 44, 6, 38, 'lemon', g, (lambda sp=sp: self.set_speed(sp)), tip, act, True)
-        # ---- colonist bar
-        for i, p in enumerate(w.pawns):
-            r = pg.Rect(12 + i * 218, 56, 208, 62); S.blit(nine('bar_frame', r.w, r.h, 10), r.topleft)
-            if self.sel is p: pg.draw.rect(S, (255, 235, 120), r.inflate(2, 2), 2, border_radius=10)
-            a = self.lem[p.variant]; sp, ox, oy = a.get('idle_0_0', 0.62); pr = pg.Surface((60, 58), pg.SRCALPHA); pr.blit(sp, (30 + ox, 54 + oy)); S.blit(pr, (r.x + 6, r.y + 2))
-            draw_text(S, p.name, (r.x + 70, r.y + 6), 24, CREAM); draw_text(S, p.label[:22], (r.x + 70, r.y + 27), 17, GREY)
-            self.bar(r.x + 70, r.y + 44, 130, 14, p.mood, 'green' if p.mood > 0.6 else 'yellow' if p.mood > 0.35 else 'red')
-            self.hot.append((r, (lambda p=p: self.select_pawn(p)), None))
-            if r.collidepoint(self.mouse): self.tip = [p.name + ' the Lemon', 'Mood %d%%' % int(p.mood * 100), 'Click: select   Double-click: jump to']
-        # ---- log
-        r = pg.Rect(W - 396, H - 196, 384, 118); S.blit(nine('bar_frame', r.w, r.h, 10), r.topleft)
+        # ---- colonist bar (cards up to 5, compact portraits beyond — supports the 30-lemon cap)
+        if len(w.pawns) <= 5:
+            for i, p in enumerate(w.pawns):
+                r = pg.Rect(12 + i * 218, 56, 208, 62); S.blit(nine('bar_frame', r.w, r.h, 10), r.topleft)
+                if self.sel is p: pg.draw.rect(S, (255, 235, 120), r.inflate(2, 2), 2, border_radius=10)
+                a = self.lem[p.variant]; sp, ox, oy = a.get('idle_0_0', 0.62); pr = pg.Surface((60, 58), pg.SRCALPHA); pr.blit(sp, (30 + ox, 54 + oy)); S.blit(pr, (r.x + 6, r.y + 2))
+                draw_text(S, p.name, (r.x + 70, r.y + 6), 24, CREAM); draw_text(S, p.label[:22], (r.x + 70, r.y + 27), 17, GREY)
+                self.bar(r.x + 70, r.y + 44, 130, 14, p.mood, 'green' if p.mood > 0.6 else 'yellow' if p.mood > 0.35 else 'red')
+                self.hot.append((r, (lambda p=p: self.select_pawn(p)), None))
+                if r.collidepoint(self.mouse): self.tip = [p.name + ' the Lemon', p.label, 'Mood %d%%   HP %d/%d' % (int(p.mood * 100), int(p.hp), int(p.maxhp)), 'Click: select   Double-click: jump to']
+        else:
+            shown = w.pawns[:21]
+            for i, p in enumerate(shown):
+                r = pg.Rect(12 + i * 57, 56, 53, 62); S.blit(nine('bar_frame', r.w, r.h, 10), r.topleft)
+                if self.sel is p: pg.draw.rect(S, (255, 235, 120), r.inflate(2, 2), 2, border_radius=8)
+                a = self.lem[p.variant]; sp, ox, oy = a.get('idle_0_0', 0.42); pr = pg.Surface((50, 44), pg.SRCALPHA); pr.blit(sp, (25 + ox, 40 + oy)); S.blit(pr, (r.x + 2, r.y + 1))
+                self.bar(r.x + 5, r.y + 48, 43, 10, p.mood, 'green' if p.mood > 0.6 else 'yellow' if p.mood > 0.35 else 'red')
+                if p.downed: draw_text(S, '!', (r.x + 44, r.y + 4), 20, (255, 110, 90))
+                self.hot.append((r, (lambda p=p: self.select_pawn(p)), None))
+                if r.collidepoint(self.mouse): self.tip = [p.name + ' the Lemon', p.label, 'Mood %d%%   HP %d/%d' % (int(p.mood * 100), int(p.hp), int(p.maxhp))]
+            if len(w.pawns) > 21: draw_text(S, '+%d more (Tab)' % (len(w.pawns) - 21), (12 + 21 * 57 + 6, 86), 18, GREY)
+        # ---- raid alert banner
+        if w.raiders:
+            bw = 470; br = pg.Rect(W // 2 - bw // 2, 58, bw, 56)
+            S.blit(nine('panel_alert', br.w, br.h, 30), br.topleft)
+            ic = self.uiscaled('icon_raider', (44, 44)); S.blit(ic, (br.x + 16, br.y + 6))
+            pulse = 0.75 + 0.25 * math.sin(self.t * 6)
+            draw_text(S, 'OURAN RAID!  %d raider%s' % (len(w.raiders), 's' if len(w.raiders) != 1 else ''), (br.centerx + 24, br.centery - 8), 26, (255, int(200 * pulse), int(120 * pulse)), anchor='c')
+            draw_text(S, 'Lemons are defending the basin', (br.centerx + 24, br.centery + 14), 16, (255, 210, 170), anchor='c')
+        if self.alert_t > 0:
+            al = int(90 * min(1, self.alert_t / 2.0) * (0.6 + 0.4 * math.sin(self.t * 8)))
+            ov = pg.Surface((W, H), pg.SRCALPHA)
+            for th in range(0, 26, 2): pg.draw.rect(ov, (255, 60, 40, max(0, al - th * 3)), (th, th, W - 2 * th, H - 2 * th), 2)
+            S.blit(ov, (0, 0))
+        # ---- log (bottom-left, clear of the Architect tray)
+        r = pg.Rect(12, H - 196, 320, 118); S.blit(nine('bar_frame', r.w, r.h, 10), r.topleft)
         msgs = w.log[-4:]
         for i, (t, m, kind) in enumerate(msgs):
-            col = {'good': (170, 255, 150), 'bad': (255, 140, 120)}.get(kind, CREAM); draw_text(S, m[:50], (r.x + 14, r.y + 10 + i * 24), 19, col)
+            col = {'good': (170, 255, 150), 'bad': (255, 140, 120)}.get(kind, CREAM); draw_text(S, m[:42], (r.x + 14, r.y + 10 + i * 24), 18, col)
         # ---- toolbar
         S.blit(nine('bar_frame', W, 78, 10), (0, H - 74))
         tabs = (('orders', 'axe', 'Orders (designate work)'), ('zones', 'crate', 'Zones'), ('build', 'hammer', 'Architect (build)'))
@@ -471,7 +559,7 @@ class Game:
         if self.help_t > 0:
             al = min(1, self.help_t / 2.0); s = nine('panel', 470, 218, 30).copy(); s.set_alpha(int(240 * al)); S.blit(s, (W // 2 - 235, 150))
             lines = ['Welcome to Meadow Basin!', 'Orders (axe): drag over trees / bushes / crystals.', 'Zones: drag a stockpile; lemons haul goods there.', 'Architect: build beds, walls, oven, campfire...',
-                     'WASD / edge: scroll   Wheel: zoom   Space: pause', '1-2-3 speed   R rotate   Tab next lemon   F12 screenshot']
+                     'Ouran oranges raid from day 2 - lemons fight back!', 'WASD scroll   Wheel zoom   Space pause   1-2-3 speed', 'Tab next lemon   F5 save   F9 load   F12 screenshot']
             for i, l in enumerate(lines): t = text(l, 23 if i else 30, GOLD if i == 0 else CREAM).copy(); t.set_alpha(int(255 * al)); S.blit(t, (W // 2 - t.get_width() // 2, 176 + i * 29))
     def set_speed(self, sp):
         w = self.world
@@ -486,11 +574,12 @@ class Game:
             self.cam[0] = OX + (p.x - p.y) * 48; self.cam[1] = OY + (p.x + p.y) * 24
         self.sel = p; self.last_click = now
     def draw_sel(self, p):
-        S = self.screen; r = pg.Rect(W - 300, 126, 288, 316); S.blit(nine('panel', r.w, r.h, 30), r.topleft)
+        S = self.screen; r = pg.Rect(W - 300, 126, 288, 342); S.blit(nine('panel', r.w, r.h, 30), r.topleft)
         draw_text(S, p.name + ' the Lemon', (r.x + 34, r.y + 28), 30, GOLD); draw_text(S, p.label, (r.x + 34, r.y + 58), 21, CREAM)
         y = r.y + 88
         for k, nm, col in (('food', 'Food', 'orange'), ('rest', 'Rest', 'blue'), ('joy', 'Joy', 'pink')):
             draw_text(S, nm, (r.x + 34, y + 1), 20, CREAM); self.bar(r.x + 96, y, 150, 18, p.needs[k], col); y += 24
+        draw_text(S, 'Health', (r.x + 34, y + 1), 20, CREAM); self.bar(r.x + 96, y, 150, 18, p.hp / p.maxhp, 'red'); y += 24
         draw_text(S, 'Mood', (r.x + 34, y + 1), 20, GOLD); self.bar(r.x + 96, y, 150, 18, p.mood, 'green' if p.mood > 0.6 else 'yellow' if p.mood > 0.35 else 'red'); y += 28
         for t, v in p.thoughts[:4]:
             draw_text(S, '%s  %+d' % (t, int(v * 100)), (r.x + 34, y), 18, (170, 255, 150) if v > 0 else (255, 150, 130)); y += 19
@@ -500,13 +589,20 @@ class Game:
             bx = r.x + 30 + (i % 3) * 82; by = yb + (i // 3) * 28
             self.btn((bx, by, 78, 25), wk.title(), 'leaf' if p.enabled[wk] else 'stone', (lambda p=p, wk=wk: p.enabled.__setitem__(wk, not p.enabled[wk])), 'Toggle %s work for %s' % (wk, p.name), 18)
     def draw_work(self):
-        S = self.screen; w = self.world; r = pg.Rect(W // 2 - 270, 150, 540, 250); S.blit(nine('panel', r.w, r.h, 30), r.topleft)
-        draw_text(S, 'Work priorities', (r.centerx, r.y + 30), 32, GOLD, anchor='c'); cols = ('build', 'cook', 'harvest', 'chop', 'mine', 'haul')
+        S = self.screen; w = self.world; cols = ('build', 'cook', 'harvest', 'chop', 'mine', 'haul')
+        per = 6; pages = max(1, (len(w.pawns) + per - 1) // per); self.work_page = max(0, min(pages - 1, self.work_page))
+        rows = w.pawns[self.work_page * per:(self.work_page + 1) * per]
+        r = pg.Rect(W // 2 - 270, 140, 540, 130 + len(rows) * 44); S.blit(nine('panel', r.w, r.h, 30), r.topleft)
+        draw_text(S, 'Work priorities', (r.centerx, r.y + 30), 32, GOLD, anchor='c')
         for j, c in enumerate(cols): draw_text(S, c.title(), (r.x + 180 + j * 56, r.y + 64), 17, CREAM, anchor='c')
-        for i, p in enumerate(w.pawns):
+        for i, p in enumerate(rows):
             y = r.y + 90 + i * 44; draw_text(S, p.name, (r.x + 44, y + 8), 24, CREAM)
             for j, c in enumerate(cols): self.btn((r.x + 180 + j * 56 - 22, y, 44, 32), 'X' if p.enabled[c] else '-', 'leaf' if p.enabled[c] else 'stone', (lambda p=p, c=c: p.enabled.__setitem__(c, not p.enabled[c])), None, 22)
-        draw_text(S, 'Lemons pick tasks left to right. Click to toggle.', (r.centerx, r.bottom - 36), 18, GREY, anchor='c')
+        if pages > 1:
+            self.btn((r.x + 40, r.bottom - 44, 70, 30), '< Prev', 'sky', (lambda: self.__setattr__('work_page', self.work_page - 1)), None, 18)
+            self.btn((r.right - 110, r.bottom - 44, 70, 30), 'Next >', 'sky', (lambda: self.__setattr__('work_page', self.work_page + 1)), None, 18)
+            draw_text(S, 'Page %d / %d' % (self.work_page + 1, pages), (r.centerx, r.bottom - 28), 18, CREAM, anchor='c')
+        else: draw_text(S, 'Lemons pick tasks left to right. Click to toggle.', (r.centerx, r.bottom - 28), 18, GREY, anchor='c')
     def draw_tip(self, lines):
         S = self.screen
         if isinstance(lines, str): lines = [lines]
@@ -522,9 +618,11 @@ class Game:
         S.blit(self.ground_cache[key], (W // 2 - gw // 2 + 60, 210 + math.sin(self.t * 0.8) * 6))
         lg = ui_img('logo'); k = 560 / lg.get_width(); lg = pg.transform.smoothscale(lg, (560, int(lg.get_height() * k))); S.blit(lg, (W // 2 - 280, 28 + math.sin(self.t * 1.3) * 4))
         draw_text(S, 'A fruity colony sim of lemons, candy and mischief', (W // 2, 168), 28, (255, 250, 220), anchor='c')
-        self.btn((W // 2 - 130, 520, 260, 66), 'Embark!', 'lemon', self.start_game, None, 40)
-        self.btn((W // 2 - 90, 600, 180, 46), 'Quit', 'berry', lambda: pg.event.post(pg.event.Event(pg.QUIT)), None, 28)
-        draw_text(S, 'MBSE  -  v0.1.0  -  Enter to embark, Esc to quit', (W // 2, H - 26), 20, (255, 250, 230), anchor='c')
+        self.btn((W // 2 - 130, 486, 260, 62), 'Embark!', 'lemon', self.start_game, None, 40)
+        if os.path.exists(self.save_path()) or os.path.exists(self.save_path(True)):
+            self.btn((W // 2 - 130, 560, 260, 52), 'Continue', 'leaf', self.quick_load, 'Load the latest save', 30)
+        self.btn((W // 2 - 90, 624, 180, 44), 'Quit', 'berry', lambda: pg.event.post(pg.event.Event(pg.QUIT)), None, 28)
+        draw_text(S, 'MBSE  -  v0.2.0  -  Enter to embark, Esc to quit', (W // 2, H - 26), 20, (255, 250, 230), anchor='c')
 
 def main():
     a = sys.argv[1:]; head = '--shot' in a
@@ -535,7 +633,11 @@ def main():
         if '--menu' in a: g.draw(); pg.image.save(screen, arg('--shot')); return
         g.start_game(); w = g.world; g.zi = int(arg('--zoom', 0))
         if '--demo' in a: w.demo_orders()
-        w.time_h = float(arg('--hour', 8.0)); sim_s = float(arg('--sim', 0)); n = int(sim_s * 30)
+        if '--raid' in a:
+            w.time_h = 30.0; w.next_raid = 0.01; w.step(1 / 30.0)
+            for k, r in enumerate(w.raiders):      # stage the fight on-camera for screenshots
+                ang = -0.6 + k * 0.6; r.x = 20.5 + math.cos(ang) * 5.5; r.y = 20.0 + math.sin(ang) * 5.5
+        w.time_h = float(arg('--hour', w.time_h)); sim_s = float(arg('--sim', 0)); n = int(sim_s * 30)
         for i in range(n): w.step(1 / 30.0); g.t += 1 / 30.0; g.consume_events(); g.fx = [f for f in g.fx if (f.__setitem__('age', f['age'] + 1 / 30.0) or f['age'] < f['life'])]
         if '--select' in a: g.sel = w.pawns[int(arg('--select'))]
         if '--tab' in a: g.tab = arg('--tab')

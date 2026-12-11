@@ -1,5 +1,6 @@
-"""Lemonauts simulation: colony sim core (RimWorld-style jobs/needs/designations, one small map)."""
-import heapq, json, math, random
+"""Lemonauts simulation: colony sim core (RimWorld-style jobs/needs/designations, one small map).
+v0.2: Ouran raid director + melee combat + health/downed, persistence, migrant growth."""
+import heapq, json, math, os, random
 from .assets import A
 
 N = 40
@@ -16,7 +17,11 @@ NODE = {'cycad': dict(act='chop', work=6.0, out='wood', amt=(5, 8), block=True, 
         'mushroom': dict(act='harvest', work=1.8, out='berries', amt=(2, 3), block=False, label='Giant Mushroom'),
         'crystal': dict(act='mine', work=7.0, out='stone', amt=(4, 7), block=True, label='Rock Candy Crystal'),
         'boulder': dict(act='mine', work=8.0, out='stone', amt=(5, 9), block=True, label='Sugar Boulder')}
-TOOL = {'chop': 'axe', 'mine': 'pick', 'harvest': 'basket', 'build': 'hammer', 'cook': 'hammer', 'bake': 'hammer'}
+TOOL = {'chop': 'axe', 'mine': 'pick', 'harvest': 'basket', 'build': 'hammer', 'cook': 'hammer', 'bake': 'hammer', 'fight': 'spear'}
+RES_VALUE = {'wood': 1, 'stone': 2, 'berries': 1, 'meal': 4, 'candy': 5}
+LEMON_HP = 30.0
+OURAN_NAMES = ('Sourface', 'Brine', 'Pith', 'Rind', 'Seg', 'Pulp', 'Zestor', 'Bitter', 'Acid', 'Tangor', 'Grit', 'Sourpuss')
+MIGRANT_NAMES = ('Sunny', 'Citron', 'Zest', 'Tart', 'Marmalade', 'Peel', 'Squirt', 'Grove', 'Blossom', 'Honey', 'Nectar', 'Zing', 'Pucker', 'Sorbet', 'Sherbet', 'Mellow', 'Goldie', 'Sunbeam', 'Limon', 'Dulce', 'Candor', 'Fizz', 'Twist', 'Spritz', 'Aurora', 'Breeze', 'Coral')
 
 # kind: (label, cost, work seconds, footprint (w,h), icon, blocks)
 BUILD = {'wall0': ('Wooden Wall', {'wood': 2}, 3.0, (1, 1), 'wall', True), 'wall1': ('Sugar-Brick Wall', {'stone': 2}, 4.0, (1, 1), 'stone', True),
@@ -29,7 +34,7 @@ class Node:
     def __init__(s, kind, var, x, y): s.kind, s.var, s.x, s.y = kind, var, x, y; s.full = True; s.regrow = 0.0
 class Building:
     def __init__(s, kind, x, y, axis=0):
-        s.kind, s.x, s.y, s.axis = kind, x, y, axis; s.done = False; s.progress = 0.0; s.claim = None; s.occupant = None
+        s.kind, s.x, s.y, s.axis = kind, x, y, axis; s.done = False; s.progress = 0.0; s.claim = None; s.occupant = None; s.hp = 80.0
         w, h = BUILD[kind][3]; s.tiles = [(x + i, y) for i in range(w)] if axis == 0 else [(x, y + i) for i in range(w)]
         if h != 1: s.tiles = [(x, y)]
     @property
@@ -39,11 +44,18 @@ class Pawn:
         s.name, s.variant, s.x, s.y = name, variant, x, y; s.path = []; s.job = None; s.facing = 0.0; s.walk = 0.0; s.t = random.random() * 5
         s.needs = dict(food=0.9, rest=0.95, joy=0.75); s.carry = None; s.mood = 0.8; s.thoughts = []; s.anim = 'idle'; s.next_think = 0.0
         s.enabled = dict(build=True, cook=True, harvest=True, chop=True, mine=True, haul=True); s.speed = 1.75; s.label = 'Idle'; s.bed = None; s.faint = False
+        s.hp = LEMON_HP; s.maxhp = LEMON_HP; s.downed = False; s.down_t = 0.0; s.atk_cd = 0.0; s.migrant = False
+class Raider:
+    def __init__(s, x, y, tier=0):
+        s.x, s.y = x + 0.5, y + 0.5; s.path = []; s.facing = 0.0; s.walk = 0.0; s.t = random.random() * 5
+        s.maxhp = 46.0 + tier * 8; s.hp = s.maxhp; s.dmg = (4 + tier, 7 + tier); s.speed = 1.55
+        s.atk_cd = 0.8; s.state = 'advance'; s.downed = False; s.down_t = 0.0; s.loot = {}; s.repath = 0.0; s.steals = 0
+        s.name = random.choice(OURAN_NAMES)
 class Critter:
     def __init__(s, kind, name, x, y): s.kind, s.name, s.x, s.y = kind, name, x, y; s.facing = random.random() * 6.28; s.t = random.random() * 9; s.path = []; s.wait = 0.0; s.walk = 0.0; s.speed = 1.0
 
 class World:
-    def __init__(self):
+    def __init__(self, snapshot=None):
         m = json.load(open(A('map.json'))); self.m = m
         self.T = [list(r) for r in m['terrain']]; self.nodes = {}; self.decor = []; self.items = {}; self.build = {}; self.floors = {}; self.zone = set()
         self.desig = {}; self.claims = {}; self.sites = []; self.events = []; self.log = []; self.time_h = 8.0; self.day = 1; self.ticks = 0
@@ -58,7 +70,10 @@ class World:
         self.pawns[0].needs.update(food=0.8, rest=0.9, joy=0.6); self.pawns[1].needs.update(food=0.9, rest=0.85, joy=0.8); self.pawns[2].needs.update(food=0.75, rest=0.95, joy=0.7)
         self.critters = [Critter('strawberry', 'Berry', 21.5, 22.5), Critter('amoeba', 'Blobbo', 25.5, 17.5)]
         self.ptero = None; self.next_ptero = 40.0; self.speed = 1; self.paused = False; self.real_t = 0.0
+        self.raiders = []; self.raid_no = 0; self.next_raid = HOUR * 30; self.raid_t = 0.0; self.raid_size0 = 0
+        self.next_migrant = HOUR * 28
         self.say('The wagon has landed in Meadow Basin. Three lemons begin their new life!')
+        if snapshot: self.apply_snapshot(snapshot)
     # ------------------------------------------------------------------ helpers
     def say(self, s, kind='info'): self.log.append((self.real_t, s, kind)); self.log = self.log[-60:]
     @property
@@ -261,6 +276,9 @@ class World:
         return dict(type='wander', stage=1, left=2.0)
     def find_job(self, p):
         n = p.needs
+        if self.raiders:
+            j = self.job_fight(p)
+            if j: return j
         if n['food'] < 0.28:
             j = self.job_eat(p)
             if j: return j
@@ -296,7 +314,7 @@ class World:
             if n:
                 d = NODE[n.kind]; amt = random.randint(*d['amt']); self.drop_item(d['out'], amt, t[0], t[1])
                 self.events.append(('pop', t, '+%d %s' % (amt, RES_NAME[d['out']]))); self.events.append(('burst', t, n.kind))
-                if n.kind in ('bush',): n.full = False; n.regrow = HOUR * 22
+                if n.kind in ('bush',): n.full = False; n.regrow = HOUR * 16
                 elif n.kind == 'mushroom': del self.nodes[t]
                 else:
                     del self.nodes[t]
@@ -338,9 +356,29 @@ class World:
         if getattr(p, 'ate_meal', 0) > 0: th.append(('Ate a fine fruit salad', 0.08)); m += 0.08
         if getattr(p, 'danced', 0) > 0: th.append(('Danced happily', 0.1)); m += 0.1
         if getattr(p, 'candy', 0) > 0: th.append(('Ate sweet candy', 0.1)); m += 0.1
-        for a in ('slept_bed', 'ate_meal', 'danced', 'candy'): setattr(p, a, max(0, getattr(p, a, 0) - hrs / 8))
+        if getattr(p, 'defended', 0) > 0: th.append(('Defended the colony', 0.12)); m += 0.12
+        if getattr(p, 'joined', 0) > 0: th.append(('Joined a happy colony', 0.1)); m += 0.1
+        for a in ('slept_bed', 'ate_meal', 'danced', 'candy', 'defended', 'joined'): setattr(p, a, max(0, getattr(p, a, 0) - hrs / 8))
         p.mood = max(0, min(1, m)); p.thoughts = th
+        if p.downed:
+            p.down_t -= dt; p.anim = 'sleep'; p.label = 'Downed'
+            if p.job: self.end_job(p)
+            if p.down_t <= 0: p.downed = False; p.hp = p.maxhp * 0.45; p.joined = getattr(p, 'joined', 0)
+            return
+        if p.hp < p.maxhp and n['food'] > 0.3: p.hp = min(p.maxhp, p.hp + 0.6 * hrs)
         if p.faint: p.anim = 'sleep'; p.label = 'Fainted from hunger'; p.job and self.end_job(p); return
+        if p.migrant:
+            if p.job is None:
+                p.job = self.job_goto(p, self.stand_for(self.wagon_tiles), type='arrive', stage=0)
+                if p.job is None: p.migrant = False; p.joined = 1
+            if p.job and p.path:
+                p.anim = 'walk'; self.move_along(p, dt, p.speed); p.label = 'Joining the colony'; return
+            if p.job and not p.path:
+                p.migrant = False; p.joined = 1; self.end_job(p)
+                self.events.append(('pop', (int(p.x), int(p.y)), '%s joined!' % p.name))
+            return
+        if self.raiders and p.job and p.job['type'] not in ('fight', 'arrive'):
+            if any(math.hypot(r.x - p.x, r.y - p.y) < 4.5 for r in self.raiders if not r.downed): self.end_job(p)
         if p.job is None:
             p.next_think -= dt
             if p.next_think <= 0:
@@ -350,9 +388,26 @@ class World:
         if ty == 'sleep' and j['stage'] == 1: pass
         elif p.path:
             p.anim = 'walk'; self.move_along(p, dt, p.speed * (0.8 if (p.carry) else 1.0) * (0.55 if p.needs['rest'] < 0.15 else 1))
-            p.label = {'work': 'Going to work', 'haul': 'Hauling', 'eat': 'Going to eat', 'sleep': 'Going to bed', 'dance': 'Heading out to dance', 'wander': 'Wandering'}.get(ty, 'Walking')
+            p.label = {'work': 'Going to work', 'haul': 'Hauling', 'eat': 'Going to eat', 'sleep': 'Going to bed', 'dance': 'Heading out to dance', 'wander': 'Wandering', 'fight': 'Running to battle', 'arrive': 'Joining the colony'}.get(ty, 'Walking')
             return
         # arrived
+        if ty == 'fight':
+            r = j.get('r')
+            if r is None or r.downed or r not in self.raiders: self.end_job(p); return
+            d = math.hypot(r.x - p.x, r.y - p.y)
+            if d > 1.3:
+                j['repath'] = j.get('repath', 0) - dt
+                if j['repath'] <= 0:
+                    j['repath'] = 0.5
+                    path = self.path_to((int(p.x), int(p.y)), self.stand_for([(int(r.x), int(r.y))]))
+                    if path: p.path = path
+                if not p.path: self.end_job(p)
+                return
+            p.facing = math.atan2(r.y - p.y, r.x - p.x); p.anim = 'work_spear'; p.label = 'Fighting!'
+            p.atk_cd -= dt
+            if p.atk_cd <= 0:
+                p.atk_cd = 1.15; self.damage_raider(r, random.randint(4, 7), p)
+            return
         if ty == 'work':
             if j['stage'] == 0:
                 j['stage'] = 1; tx, ty_ = j['target']; p.facing = math.atan2(ty_ + 0.5 - p.y, tx + 0.5 - p.x)
@@ -436,6 +491,20 @@ class World:
         self.real_t += dt; self.time_h += dt / HOUR; self.day = int(self.time_h // 24) + 1
         for p in self.pawns: self.update_pawn(p, dt)
         for c in self.critters: self.update_critter(c, dt)
+        if self.raiders:
+            self.raid_t += dt
+            for r in list(self.raiders): self.update_raider(r, dt)
+            if not self.raiders:
+                self.events.append(('raid_end',)); self.say('The raid is over! Meadow Basin stands.', 'good')
+                for p in self.pawns: p.defended = 1
+                self.next_raid = HOUR * random.uniform(26, 40)
+        else:
+            self.next_raid -= dt
+            if self.next_raid <= 0 and self.day >= 2: self.spawn_raid()
+        self.next_migrant -= dt
+        if self.next_migrant <= 0:
+            self.next_migrant = HOUR * random.uniform(24, 36)
+            if len(self.pawns) < 30 and self.migrant_ok(): self.spawn_migrant()
         for n in self.nodes.values():
             if not n.full:
                 n.regrow -= dt
@@ -448,6 +517,156 @@ class World:
         elif self.next_ptero <= 0:
             a = random.random() * 6.28; sx, sy = N / 2 + math.cos(a) * 30, N / 2 + math.sin(a) * 30; tx, ty = N / 2 + random.uniform(-8, 8), N / 2 + random.uniform(-8, 8)
             d = math.hypot(tx - sx, ty - sy); self.ptero = dict(x=sx, y=sy, vx=(tx - sx) / d * 2.4, vy=(ty - sy) / d * 2.4, t=0.0, alt=2.2); self.next_ptero = random.uniform(70, 130); self.say('A pterodactyl glides over Meadow Basin.', 'info')
+    # ------------------------------------------------------------------ combat & raids
+    def wealth(self):
+        v = sum(self.inv.get(k, 0) * RES_VALUE[k] for k in RES)
+        v += sum(c * RES_VALUE.get(k, 1) for t, (k, c) in self.items.items() if t in self.zone)
+        v += 8 * len(set(b for b in self.build.values() if b.done)) + 12 * len(self.pawns)
+        return v
+    def edge_tile_near(self, x, y):
+        cands = [(i, j) for j in range(N) for i in range(N) if self.passable(i, j) and math.hypot(i - 20, j - 20) > 13]
+        if not cands: return (20, 20)
+        return min(cands, key=lambda t: (t[0] - x) ** 2 + (t[1] - y) ** 2)
+    def spawn_raid(self):
+        self.raid_no += 1; self.raid_t = 0.0
+        n = max(1, min(8, 1 + self.wealth() // 70 + (self.raid_no - 1) // 2))
+        tier = (self.raid_no - 1) // 3
+        corner = random.choice([(0, 20), (N - 1, 20), (20, 0), (20, N - 1)])
+        ex, ey = self.edge_tile_near(*corner)
+        spots = [(i, j) for j in range(ey - 2, ey + 3) for i in range(ex - 2, ex + 3) if self.passable(i, j)] or [(ex, ey)]
+        for k in range(n):
+            t = spots[k % len(spots)]; self.raiders.append(Raider(t[0], t[1], tier))
+        self.raid_size0 = n
+        self.events.append(('raid', n)); self.say('Ouran raiders spotted! %d oranges storm the basin.' % n, 'bad')
+    def damage_pawn(self, p, dmg, src):
+        if p.downed: return
+        p.hp -= dmg; self.events.append(('clash', (p.x, p.y), 'lemon'))
+        if p.hp <= 0:
+            p.hp = 0; p.downed = True; p.down_t = 22.0
+            if p.carry: self.drop_item(p.carry[0], p.carry[1], int(p.x), int(p.y)); p.carry = None
+            self.end_job(p); self.events.append(('downed', (p.x, p.y))); self.say('%s is down! They need time to recover.' % p.name, 'bad')
+    def damage_raider(self, r, dmg, p):
+        if r.downed: return
+        r.hp -= dmg; self.events.append(('clash', (r.x, r.y), 'raider'))
+        if r.hp <= 0:
+            r.hp = 0; r.downed = True; r.down_t = 5.0; r.path = []
+            self.say('%s the raider is knocked out!' % r.name, 'good')
+    def damage_building(self, b, dmg):
+        b.hp -= dmg; self.events.append(('clash', (b.x + 0.5, b.y + 0.5), 'bld'))
+        if b.hp <= 0:
+            for t in b.tiles: self.build.pop(t, None)
+            if b in self.sites: self.sites.remove(b)
+            if b.claim: b.claim.job = None
+            self.events.append(('smash', (b.x, b.y))); self.say('Raiders smashed a %s!' % BUILD[b.kind][0].lower(), 'bad')
+    def job_fight(self, p):
+        alive = [r for r in self.raiders if not r.downed]
+        if not alive: return None
+        r = min(alive, key=lambda q: (q.x - p.x) ** 2 + (q.y - p.y) ** 2)
+        if math.hypot(r.x - p.x, r.y - p.y) > 7.5: return None
+        j = self.job_goto(p, self.stand_for([(int(r.x), int(r.y))]), type='fight', r=r, stage=0, repath=0.0)
+        return j
+    def update_raider(self, r, dt):
+        r.t += dt
+        if r.downed:
+            r.down_t -= dt
+            if r.down_t <= 0:
+                for k, v in r.loot.items(): self.drop_item(k, v, int(r.x), int(r.y))
+                self.drop_item('candy', random.randint(1, 2), int(r.x), int(r.y))
+                self.events.append(('rout', (r.x, r.y))); self.raiders.remove(r)
+            return
+        if r.state == 'flee':
+            if not r.path:
+                edge = self.edge_tile_near(r.x, r.y)
+                r.path = self.path_to((int(r.x), int(r.y)), [edge]) or []
+                if not r.path: self.raiders.remove(r); return
+            self.move_along(r, dt, r.speed * 1.25)
+            if not r.path: self.raiders.remove(r)
+            return
+        if self.raid_t > 100: r.state = 'flee'; r.path = []; return
+        tgt = None; kind = None
+        cand = [p for p in self.pawns if not p.downed and not p.migrant]
+        if cand:
+            p = min(cand, key=lambda q: (q.x - r.x) ** 2 + (q.y - r.y) ** 2)
+            if math.hypot(p.x - r.x, p.y - r.y) < 7.5: tgt, kind = p, 'pawn'
+        if tgt is None:
+            bs = [b for b in set(self.build.values()) if b.done and not b.kind.startswith('floor')]
+            if bs:
+                b = min(bs, key=lambda q: (q.x + 0.5 - r.x) ** 2 + (q.y + 0.5 - r.y) ** 2)
+                if math.hypot(b.x + 0.5 - r.x, b.y + 0.5 - r.y) < 6: tgt, kind = b, 'bld'
+        if tgt is None: tgt, kind = self.wagon_pos, 'wagon'
+        tx, ty = (tgt.x, tgt.y) if kind == 'pawn' else (tgt.x + 0.5, tgt.y + 0.5) if kind == 'bld' else tgt
+        d = math.hypot(tx - r.x, ty - r.y)
+        if d > 1.25:
+            r.state = 'advance'; r.repath -= dt
+            if not r.path or r.repath <= 0:
+                r.repath = 0.8
+                goals = [(int(tx), int(ty))] if kind == 'pawn' else self.stand_for([(int(tx), int(ty))])
+                path = self.path_to((int(r.x), int(r.y)), goals)
+                if path: r.path = path
+            self.move_along(r, dt, r.speed)
+        else:
+            r.state = 'fight'; r.path = []; r.facing = math.atan2(ty - r.y, tx - r.x); r.atk_cd -= dt
+            if r.atk_cd <= 0:
+                r.atk_cd = 1.6
+                if kind == 'pawn': self.damage_pawn(tgt, random.randint(*r.dmg), r)
+                elif kind == 'bld': self.damage_building(tgt, max(1, random.randint(*r.dmg) // 2))
+                else:
+                    stolen = False
+                    for k in ('candy', 'berries', 'meal'):
+                        if self.inv.get(k, 0) > 0:
+                            n = min(self.inv[k], 2); self.inv[k] -= n; r.loot[k] = r.loot.get(k, 0) + n; stolen = True
+                            self.events.append(('clash', (r.x, r.y), 'steal')); break
+                    r.steals += 1
+                    if not stolen or r.steals >= 2: r.state = 'flee'; r.path = []
+    # ------------------------------------------------------------------ migrants
+    def migrant_ok(self):
+        if not self.pawns: return False
+        return sum(p.mood for p in self.pawns) / len(self.pawns) > 0.55 and self.count('meal') + self.count('berries') >= 10
+    def spawn_migrant(self):
+        used = {p.name for p in self.pawns}
+        pool = [n for n in MIGRANT_NAMES if n not in used] or MIGRANT_NAMES
+        name = random.choice(pool); var = random.choice(('zippy', 'tangy', 'pip'))
+        ex, ey = self.edge_tile_near(*random.choice([(0, 20), (N - 1, 20), (20, 0), (20, N - 1)]))
+        p = Pawn(name, var, ex + 0.5, ey + 0.5); p.migrant = True; p.needs = dict(food=0.85, rest=0.9, joy=0.8)
+        self.pawns.append(p)
+        self.events.append(('migrant', (p.x, p.y))); self.say('%s the lemon has come to join the colony!' % name, 'good')
+    # ------------------------------------------------------------------ persistence
+    def to_dict(self):
+        return dict(v=2, time_h=self.time_h, day=self.day, real_t=self.real_t, inv=self.inv,
+            nodes=[[n.kind, n.var, x, y, n.full, n.regrow] for (x, y), n in self.nodes.items()],
+            stumps=self.stumps, items={'%d,%d' % t: v for t, v in self.items.items()},
+            build=[[b.kind, b.x, b.y, b.axis, b.done, b.progress, b.hp] for b in set(self.build.values())],
+            floors={'%d,%d' % t: k for t, k in self.floors.items()}, zone=list(self.zone), desig={'%d,%d' % t: k for t, k in self.desig.items()},
+            pawns=[dict(name=p.name, variant=p.variant, x=p.x, y=p.y, needs=p.needs, mood=p.mood, enabled=p.enabled, hp=p.hp, downed=p.downed, down_t=p.down_t, carry=p.carry, migrant=p.migrant) for p in self.pawns],
+            raiders=[dict(x=r.x, y=r.y, hp=r.hp, maxhp=r.maxhp, dmg=r.dmg, state=r.state, downed=r.downed, down_t=r.down_t, loot=r.loot, name=r.name) for r in self.raiders],
+            raid_no=self.raid_no, next_raid=self.next_raid, next_migrant=self.next_migrant, raid_t=self.raid_t,
+            critters=[[c.kind, c.name, c.x, c.y] for c in self.critters], log=self.log[-12:], speed=self.speed, paused=self.paused)
+    def apply_snapshot(self, d):
+        self.time_h = d['time_h']; self.day = d['day']; self.real_t = d['real_t']; self.inv = d['inv']
+        self.nodes = {}
+        for kind, var, x, y, full, regrow in d['nodes']:
+            n = Node(kind, var, x, y); n.full, n.regrow = full, regrow; self.nodes[(x, y)] = n
+        self.stumps = [tuple(t) for t in d['stumps']]
+        self.items = {tuple(map(int, k.split(','))): v for k, v in d['items'].items()}
+        self.build = {}; self.sites = []; self.floors = {tuple(map(int, k.split(','))): v for k, v in d['floors'].items()}
+        for kind, x, y, axis, done, prog, hp in d['build']:
+            b = Building(kind, x, y, axis); b.done, b.progress, b.hp = done, prog, hp
+            for t in b.tiles: self.build[t] = b
+            if not done: self.sites.append(b)
+        self.zone = set(map(tuple, d['zone'])); self.desig = {tuple(map(int, k.split(','))): v for k, v in d['desig'].items()}
+        self.pawns = []
+        for pd in d['pawns']:
+            p = Pawn(pd['name'], pd['variant'], pd['x'], pd['y']); p.needs = pd['needs']; p.mood = pd['mood']; p.enabled = pd['enabled']
+            p.hp = pd['hp']; p.downed = pd['downed']; p.down_t = pd['down_t']; p.carry = tuple(pd['carry']) if pd['carry'] else None; p.migrant = pd['migrant']
+            self.pawns.append(p)
+        self.raiders = []
+        for rd in d['raiders']:
+            r = Raider(rd['x'] - 0.5, rd['y'] - 0.5); r.hp = rd['hp']; r.maxhp = rd['maxhp']; r.dmg = tuple(rd['dmg']); r.state = rd['state']
+            r.downed = rd['downed']; r.down_t = rd['down_t']; r.loot = rd['loot']; r.name = rd['name']; self.raiders.append(r)
+        self.raid_no = d['raid_no']; self.next_raid = d['next_raid']; self.next_migrant = d['next_migrant']; self.raid_t = d['raid_t']
+        self.critters = [Critter(k, n, x, y) for k, n, x, y in d['critters']]
+        self.log = [tuple(l) for l in d['log']]; self.speed = d['speed']; self.paused = d['paused']
+        self.claims = {}; self.events = []
     # ------------------------------------------------------------------ dev helper
     def demo_orders(self):
         trees = sorted([t for t, n in self.nodes.items() if n.kind in ('cycad', 'gumdrop')], key=lambda t: (t[0] - 20) ** 2 + (t[1] - 20) ** 2)[:7]
@@ -458,3 +677,11 @@ class World:
             for y in range(21, 23): self.zone.add((x, y))
         self.place('bed', 15, 23, 0); self.place('campfire', 17, 21); self.place('table', 24, 19, 0); self.place('oven', 18, 24)
         for x in range(14, 18): self.place('wall0', x, 22 + 0) if False else None
+
+# ---------------------------------------------------------------------- save files
+def save_game(w, path):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'w') as f: json.dump(w.to_dict(), f)
+
+def load_game(path):
+    with open(path) as f: return World(snapshot=json.load(f))

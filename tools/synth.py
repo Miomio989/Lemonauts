@@ -155,6 +155,34 @@ def sfx():
         for j, nn in enumerate([(76, 81, 84, 81), (79, 83, 86, 83), (74, 79, 83, 79)][k]): s = int(j * 0.07 * SR); mm = marimba(mtof(nn + 12), 0.25) * 0.9; g[s:s + len(mm)] += mm[:len(g) - s]
         mono(f'giggle_{k}', g, 0.6)
 
+def sfx_combat():
+    """v0.2 combat kit: raid horn, spear clash, body thud, victory fanfare, migrant chime, downed whimper."""
+    m = lambda n, s, g=0.85: mono(n, s, g)
+    horn = np.zeros(int(1.5 * SR))
+    for f0, t0 in ((233, 0.0), (311, 0.55)):
+        t = t_(0.7); f = f0 * (1 + 0.06 * np.exp(-t / 0.08))
+        sig = np.sin(2 * math.pi * np.cumsum(f) / SR + 2.2 * np.exp(-t / 0.25) * np.sin(2 * math.pi * f0 * 2 * t))
+        sig += 0.4 * np.sin(2 * math.pi * np.cumsum(f * 2) / SR) * np.exp(-t / 0.4)
+        e = np.minimum(t / 0.05, 1) * np.exp(-t / 0.5)
+        s = int(t0 * SR); horn[s:s + len(t)] += sig * e
+    k = kick(0.5, 1.2); horn[:len(k)] += k * 0.5
+    m('alarm', horn, 0.8)
+    m('clash', fm(1750, 2620, 5, 0.3, 0.05) * 0.8 + fm(900, 1350, 3, 0.25, 0.07) * 0.5 + noise_hit(0.2, 2500, 10000, 0.015) * 0.5 + fm(140, 70, 2, 0.2, 0.06) * 0.6)
+    m('thud', fm(150, 75, 2.5, 0.25, 0.07) + noise_hit(0.2, 200, 900, 0.04) * 0.6)
+    fan = np.zeros(int(1.8 * SR))
+    for i, n in enumerate((72, 76, 79, 84)):
+        s = int(i * 0.13 * SR); b = bell(mtof(n), 1.2) * 0.9 + marimba(mtof(n), 0.6) * 0.5; fan[s:s + len(b)] += b[:len(fan) - s]
+    s = int(0.55 * SR); ch = bell(mtof(72), 1.4) + bell(mtof(76), 1.4) + bell(mtof(79), 1.4) + bell(mtof(84), 1.4)
+    fan[s:s + len(ch)] += ch[:len(fan) - s] * 0.4
+    m('fanfare', fan, 0.8)
+    chime = bell(mtof(84), 0.8) * 0.8 + np.pad(bell(mtof(88), 0.8), (int(0.12 * SR), 0)) * 0.8 + np.pad(bell(mtof(91), 0.9), (int(0.24 * SR), 0)) * 0.7
+    m('chime', chime[:int(1.1 * SR)], 0.7)
+    wh = np.zeros(int(0.6 * SR))
+    for i, (n0, n1) in enumerate(((76, 72), (74, 69))):
+        t = t_(0.22); f = mtof(n0) * (1 + (mtof(n1) / mtof(n0) - 1) * t / 0.22)
+        s = int(i * 0.24 * SR); wh[s:s + len(t)] += np.sin(2 * math.pi * np.cumsum(f) / SR) * np.sin(math.pi * t / 0.22) * 0.7
+    m('whimper', wh, 0.6)
+
 # ----------------------------------------------------------------------------- Music
 def music_day():
     bpm = 104; beat = 60 / bpm; bars = 32; dur = bars * 4 * beat; M = Mix(dur); rs = np.random.RandomState(3)
@@ -200,7 +228,8 @@ def music_night():
     st = reverb(M.b, 0.35, 2.4, 3200); save('music_night', st, 0.8, 0.0)
 
 if __name__ == '__main__':
-    import time, traceback; t0 = time.time()
-    for fn in (music_day, music_night, sfx):
+    import sys, time, traceback; t0 = time.time()
+    fns = (sfx_combat,) if 'combat' in sys.argv else (music_day, music_night, sfx)
+    for fn in fns:
         try: fn(); print(fn.__name__, round(time.time() - t0), flush=True)
         except Exception: traceback.print_exc()
