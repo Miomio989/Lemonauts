@@ -175,7 +175,9 @@ def icon3d(name, parts, size=64, R=None, ss=4):
 
 def make_icons():
     Rt = rot(0, -0.9, 0.7)
-    for t in ('axe', 'pick', 'hammer', 'basket'): icon3d(t, [m.copy() for m in lm.make_tool(t)], R=(Rt if t != 'basket' else rot(0, 0, 0)))
+    for t in ('axe', 'pick', 'hammer', 'basket', 'spear'): icon3d(t, [m.copy() for m in lm.make_tool(t)], R=(Rt if t != 'basket' else rot(0, 0, 0)))
+    import orange_model as om
+    icon3d('raider', om.build_orange(om.pose_idle(0.0), 0.0, 1.0), R=np.eye(3))
     icon3d('crate', wm.crate(), R=np.eye(3)); icon3d('bed', wm.bed(0), R=np.eye(3)); icon3d('table', wm.table(), R=np.eye(3)); icon3d('campfire', wm.campfire(), R=np.eye(3)); icon3d('oven', wm.oven(), R=np.eye(3))
     icon3d('wall', wm.wall(5, 0), R=np.eye(3)); icon3d('door', wm.door(0), R=np.eye(3)); icon3d('lantern', wm.lantern_post(), R=np.eye(3))
     for k in ('wood', 'stone', 'berries', 'candy', 'meal'): icon3d(k, wm.item(k), R=np.eye(3))
@@ -256,6 +258,7 @@ def make_misc():
 if __name__ == '__main__':
     import time; t0 = time.time()
     make_panel(192, 36, 'panel'); make_panel(192, 36, 'panel_green', fill=((0.07, 0.22, 0.16), (0.03, 0.12, 0.10)), gemc=(1.0, 0.85, 0.2))
+    make_panel(192, 36, 'panel_alert', fill=((0.32, 0.07, 0.08), (0.15, 0.03, 0.05)), gemc=(1.0, 0.78, 0.2))
     for c in ('lemon', 'leaf', 'berry', 'sky', 'stone'):
         for s in ('normal', 'hover', 'down', 'disabled'): make_button(c, s)
     for c in ('lemon', 'leaf', 'berry', 'sky', 'violet', 'stone'):

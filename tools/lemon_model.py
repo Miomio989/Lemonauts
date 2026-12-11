@@ -296,6 +296,12 @@ def make_tool(name):
         parts.append(tube(hp, 0.012, nu=14, nv=40).color((0.55, 0.36, 0.16)).mat(spec=0.2, gloss=14))
         for i, c in enumerate(((0.8, 0.1, 0.15), (0.15, 0.2, 0.55), (0.9, 0.5, 0.1))):
             parts.append(ellipsoid(((i - 1) * 0.06, 0.02 * (i % 2), 0.05), (0.045, 0.045, 0.045), 28, 22).color(c).mat(spec=0.8, gloss=80, wrap=0.4))
+    elif name == 'spear':
+        parts.append(tube(np.array([[0, 0, -0.14], [0, 0, 0.42]]), 0.016, nu=18, nv=24).color(wood).mat(spec=0.25, gloss=20).bump(40, 0.3, 2, 1))
+        parts.append(tube(np.array([[0, 0, 0.36], [0, 0, 0.41]]), 0.021, nu=16, nv=12).color((0.95, 0.74, 0.22)).mat(spec=1.0, gloss=100, wrap=0.15))
+        blade = ellipsoid((0, 0, 0.515), (0.012, 0.044, 0.095), 40, 32)
+        blade.color(lambda L, uv: np.array([0.55, 0.88, 0.95]) * (0.9 + 0.2 * fbm(L * 30, 2, 2)[..., None])).mat(spec=1.0, gloss=130, wrap=0.3, emis=0.15, alpha=0.78)
+        parts.append(blade)
     elif name == 'candy':
         body = ellipsoid((0, 0, 0), (0.050, 0.050, 0.075), 36, 28).color(lambda L, uv: np.where((np.sin(L[..., 2] * 60 + L[..., 0] * 40) > 0)[..., None], np.array([1.0, 0.38, 0.55]), np.array([1.0, 0.90, 0.92]))).mat(spec=1.0, gloss=100, wrap=0.4)
         parts.append(body)
@@ -358,6 +364,22 @@ def pose_sleep(t):
 
 def pose_work(tool, t):
     ph = 2 * math.pi * t
+    if tool == 'spear':
+        k = t * 12
+        if k < 5:                      # windup: spear cocked back
+            w = _sm(k / 5.0)
+            return base_pose(lean=-0.08 * w, twist=-0.26 * w, bz=0.008 * w,
+                             armR=(_lerp(0.3, 2.25, w), 0.22, 0.35), armL=(_lerp(0.2, 0.8, w), 0.5, 0.85),
+                             tool='spear', tool_hand='R', grip=_lerp(-2.9, -1.36, w), expr='happy', footL=(0.05, 0, 0), footR=(-0.08, 0, 0))
+        if k < 7:                      # thrust
+            w = _sm((k - 5) / 2.0)
+            return base_pose(lean=_lerp(-0.08, 0.32, w), twist=_lerp(-0.26, 0.20, w), bz=-0.04 * w, squash=1 - 0.035 * w,
+                             armR=(_lerp(2.25, 1.45, w), 0.18, 0.15), armL=(0.9, 0.55, 0.95),
+                             tool='spear', tool_hand='R', grip=_lerp(-1.36, -0.18, w), expr='open', footL=(0.12, 0, 0), footR=(-0.10, 0, 0))
+        w = _sm((k - 7) / 5.0)         # recover
+        return base_pose(lean=_lerp(0.32, 0.04, w), twist=_lerp(0.20, 0.0, w), bz=-0.04 * (1 - w),
+                         armR=(_lerp(1.45, 0.5, w), 0.22, 0.3), armL=(_lerp(0.9, 0.25, w), 0.4, 0.55),
+                         tool='spear', tool_hand='R', grip=_lerp(-0.18, -2.2, w), expr='open' if w < 0.4 else 'happy', footL=(_lerp(0.12, 0.03, w), 0, 0), footR=(-0.08, 0, 0))
     if tool in ('axe', 'pick'):
         k = t * 12
         if k < 6: w = _sm(k / 6.0); s = 0.0
@@ -407,7 +429,7 @@ def build_lemon(variant, pose, yaw=0.0, scale=SCALE):
         arms += parts; handpos[key] = (hp, f, Rm)
     if pose['tool']:
         hp, f, Rm = handpos[pose['tool_hand']]; tl = cp(make_tool(pose['tool']))
-        if pose['tool'] in ('axe', 'pick', 'hammer'):
+        if pose['tool'] in ('axe', 'pick', 'hammer', 'spear'):
             # tool axis along forearm direction rotated by grip about the lateral axis
             d = unit(f)
             lat = np.array([0, 1.0, 0]); g = pose['grip']

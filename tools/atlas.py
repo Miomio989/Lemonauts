@@ -2,6 +2,16 @@
 import json
 from PIL import Image
 
+def unpack(png_path, json_path):
+    """inverse of pack(): {name: (trimmed RGBA image, anchor)} so new frames can be merged in and re-packed."""
+    img = Image.open(png_path).convert('RGBA'); meta = json.load(open(json_path))
+    frames = {}
+    for k, v in meta.items():
+        if k == '_meta': continue
+        x, y, w, h, ox, oy = v[:6]
+        frames[k] = (img.crop((x, y, x + w, y + h)), (-ox, -oy))
+    return frames
+
 def pack(frames, png_path, json_path, width=2048, pad=1, extra=None):
     items = []
     for name, (img, anchor) in frames.items():
