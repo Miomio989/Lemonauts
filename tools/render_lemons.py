@@ -43,4 +43,5 @@ if __name__ == '__main__':
     sh.save(os.path.join(OUT, 'lemon_shadow.png'))
     # preview sheet
     prev = [out['zippy'][f'walk_{d}_3'][0] for d in range(8)] + [out['tangy'][f'idle_{d}_0'][0] for d in range(0, 8, 2)] + [out['pip'][f'dance_0_{k}'][0] for k in (0, 4, 8, 12)] + [out['zippy'][f'work_{t}_1_{k}'][0] for t in ('axe', 'pick', 'hammer', 'basket') for k in (2, 7)]
-    sheet = contact_sheet(prev, 8, CELL); sheet.save('/tmp/lemonauts/visual-preview/lemon_colonists_preview.png'); print('done', round(time.time() - t0))
+    pv = os.path.join(os.path.dirname(__file__), '..', 'visual-preview'); os.makedirs(pv, exist_ok=True)
+    sheet = contact_sheet(prev, 8, CELL); sheet.save(os.path.join(pv, 'lemon_colonists_preview.png')); print('done', round(time.time() - t0))

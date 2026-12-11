@@ -205,15 +205,27 @@ def glyph_icons():
 
 # ----------------------------------------------------------------------------- VFX
 def make_flames(n=10, W=72, H=112):
+    """Stylized layered flame: white-hot core only at the low centre, gold body,
+    orange-red edges and tongues, a swaying tip plus a detached ember. (v0.2 remake:
+    the old ramp mapped every dense pixel to near-white, reading as a steam puff.)"""
     for k in range(n):
-        ph = 2 * math.pi * k / n; yy, xx = np.mgrid[0:H, 0:W].astype(np.float64); x = (xx - W / 2) / (W / 2); y = 1 - (yy + 0.5) / (H * 0.94)
-        yc = np.clip(y, 0, 1); nz = fbm(np.stack([x * 2.2 + math.cos(ph) * 0.8, y * 1.8 - ph * 0.0 - 0.9 * (k / n) * 0 + math.sin(ph) * 0.8 - y * 0.3, np.zeros_like(x) + 1.0], -1), 3, 4)
-        sway = (nz - 0.5) * 0.55 * yc + 0.08 * np.sin(ph + yc * 4) * yc
-        w = 1.0 * (1 - yc) ** 0.55 * (0.8 + 0.4 * nz) + 0.06; d = np.abs(x - sway) / np.maximum(w, 1e-3)
-        dens = np.clip(1 - d, 0, 1) * (y > 0) * np.clip((1 - yc) * 3, 0, 1) ** 0.5 * (1 - (yc ** 3)) * 1.1
-        dens = np.clip(dens, 0, 1) ** 0.8
-        col = ramp(1 - dens * 1.15 + yc * 0.35, [(0, (1.0, 0.98, 0.78)), (0.25, (1.0, 0.82, 0.25)), (0.55, (1.0, 0.45, 0.08)), (1.0, (0.85, 0.12, 0.05))])
-        to_img(col, np.clip(dens * 1.35, 0, 1)).save(os.path.join(OUT, f'flame_{k}.png'))
+        ph = 2 * math.pi * k / n; yy, xx = np.mgrid[0:H, 0:W].astype(np.float64)
+        x = (xx - W / 2) / (W / 2); y = 1 - (yy + 0.5) / (H * 0.96)
+        yc = np.clip(y, 0, 1)
+        nz = fbm(np.stack([x * 2.0 + math.cos(ph) * 0.7, y * 2.4 + math.sin(ph) * 0.7, np.zeros_like(x) + 1.0], -1), 3, 4)
+        sway = 0.16 * np.sin(ph + yc * 5.2) * yc ** 1.2 + (nz - 0.5) * 0.34 * yc
+        w = (0.62 * (1 - yc) ** 0.72 + 0.10) * (0.86 + 0.28 * nz) * (1 + 0.10 * np.sin(ph * 2 + yc * 3))
+        d = np.abs(x - sway) / np.maximum(w, 1e-3)
+        body = np.clip(1 - d, 0, 1) ** 0.65
+        tip = np.clip((1 - yc) * 4, 0, 1) ** 0.5 * (1 - yc ** 2.2)
+        dens = np.clip(body * tip * (y > 0), 0, 1)
+        ex = sway * 1.4 + 0.10 * math.sin(ph * 3); ey = 0.86 + 0.05 * math.sin(ph * 2)
+        emb = np.clip(1 - np.hypot((x - ex) / 0.16, (yc - ey) / 0.10), 0, 1) ** 1.2 * 0.9
+        dens = np.maximum(dens, emb)
+        core = np.clip(1 - d * 1.6, 0, 1) * np.clip(1 - yc * 1.9, 0, 1)
+        heat = np.clip(0.62 * (1 - yc) + 0.55 * core - 0.30 * d + 0.12 * (nz - 0.5), 0, 1)
+        col = ramp(1 - heat, [(0, (1.0, 0.99, 0.88)), (0.28, (1.0, 0.86, 0.30)), (0.55, (1.0, 0.52, 0.10)), (0.8, (0.92, 0.24, 0.05)), (1.0, (0.70, 0.10, 0.04))])
+        to_img(col, np.clip(dens * 1.25, 0, 1)).save(os.path.join(OUT, f'flame_{k}.png'))
 
 def radial(S, power=2.0, col=(1, 1, 1)):
     yy, xx = np.mgrid[0:S, 0:S].astype(np.float64); r = np.hypot(xx - S / 2 + 0.5, yy - S / 2 + 0.5) / (S / 2); a = np.clip(1 - r, 0, 1) ** power
@@ -252,8 +264,9 @@ if __name__ == '__main__':
     make_icons(); glyph_icons(); make_flames(); make_misc()
     # preview sheet
     files = sorted(os.listdir(OUT)); ims = [Image.open(os.path.join(OUT, f)).convert('RGBA') for f in files if f.endswith('.png') and not f.startswith(('flame', 'cloud', 'glow', 'soft', 'puff', 'tile_sel', 'logo', 'panel'))]
-    sheet = contact_sheet(ims[:84], 14, (96, 96), bg=(44, 30, 40, 255)); sheet.save('/tmp/lemonauts/visual-preview/ui_assets_preview.png')
+    pv = os.path.join(os.path.dirname(__file__), '..', 'visual-preview'); os.makedirs(pv, exist_ok=True)
+    sheet = contact_sheet(ims[:84], 14, (96, 96), bg=(44, 30, 40, 255)); sheet.save(os.path.join(pv, 'ui_assets_preview.png'))
     big = Image.new('RGBA', (900, 480), (60, 90, 70, 255)); big.alpha_composite(Image.open(os.path.join(OUT, 'panel.png')).convert('RGBA'), (10, 10)); big.alpha_composite(Image.open(os.path.join(OUT, 'panel_green.png')).convert('RGBA'), (220, 10))
     lg = Image.open(os.path.join(OUT, 'logo.png')).convert('RGBA'); lg.thumbnail((640, 200)); big.alpha_composite(lg, (240, 220))
     for i in range(10): big.alpha_composite(Image.open(os.path.join(OUT, f'flame_{i}.png')).convert('RGBA').resize((54, 84)), (430 + i * 44 - 60, 10 + 0))
-    big.save('/tmp/lemonauts/visual-preview/ui_key_preview.png'); print('done', round(time.time() - t0))
+    big.save(os.path.join(pv, 'ui_key_preview.png')); print('done', round(time.time() - t0))

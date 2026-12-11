@@ -310,7 +310,7 @@ class Game:
         # flames + lights
         lights = []
         for b in w.building('campfire'):
-            x, y = b.x + 0.5, b.y + 0.5; sx, sy = self.w2s(x, y); fl = self.flames[int(self.t * 12 + b.x * 3) % 10]; s = self.tinted('flame%d' % (int(self.t * 12 + b.x * 3) % 10), fl, (255, 255, 255)); S.blit(s, (sx - s.get_width() / 2 + 0 * z, sy - s.get_height() + 12 * z)); lights.append((sx, sy - 20 * z, 3.6, 1.0))
+            x, y = b.x + 0.5, b.y + 0.5; sx, sy = self.w2s(x, y); fl = self.flames[int(self.t * 12 + b.x * 3) % 10]; s = self.tinted('flame%d' % (int(self.t * 12 + b.x * 3) % 10), fl, (255, 255, 255)); S.blit(s, (sx - s.get_width() / 2 + 0 * z, sy - s.get_height() + 12 * z)); lights.append((sx, sy - 16 * z, 2.6, 0.72))
         for b in w.building('oven'): sx, sy = self.w2s(b.x + 0.5, b.y + 0.5); lights.append((sx + 14 * z, sy - 14 * z, 1.6, 0.8))
         for b in w.building('lantern'): sx, sy = self.w2s(b.x + 0.5, b.y + 0.5); lights.append((sx + 14 * z, sy - 62 * z, 2.6, 0.9))
         wx, wy = w.wagon_pos; sx, sy = self.w2s(wx, wy); lights.append((sx + 92 * z, sy - 70 * z, 3.0, 0.9))

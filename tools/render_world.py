@@ -82,7 +82,8 @@ if __name__ == '__main__':
             sh = res['world_shadow'].get(n); base = Image.new('RGBA', i.size, (0, 0, 0, 0))
             if sh: base.alpha_composite(sh[0])
             base.alpha_composite(i); im.append(base)
-        cell = (max(i.width for i in im), max(i.height for i in im)); sheet = contact_sheet(im, 6, cell); sheet.save('/app/scratch/world_test.png'); print('test sheet', sheet.size)
+        import tempfile
+        cell = (max(i.width for i in im), max(i.height for i in im)); sheet = contact_sheet(im, 6, cell); sheet.save(os.path.join(tempfile.gettempdir(), 'lemonauts_world_test.png')); print('test sheet', sheet.size)
     else:
         for g in ('world', 'fauna', 'world_shadow'): atlas.pack(res[g], os.path.join(OUT, g + '.png'), os.path.join(OUT, g + '.json'))
         names = [n for n in ('cycad_0', 'cycad_1', 'gumdrop_0', 'gumdrop_1', 'gumdrop_2', 'bush_ripe_0', 'bush_empty_0', 'mushroom_0', 'mushroom_1', 'crystal_0', 'crystal_1', 'boulder_0', 'wagon', 'bed_0', 'table_0', 'crate', 'campfire', 'oven', 'lantern', 'door_0', 'stump', 'flower_0', 'wall_0_15', 'wall_1_15', 'wall_0_5', 'item_wood', 'item_stone', 'item_berries', 'item_candy', 'item_meal') if n in res['world']]
@@ -91,6 +92,7 @@ if __name__ == '__main__':
             i = res['world'][n][0]; base = Image.new('RGBA', i.size, (0, 0, 0, 0))
             if n in res['world_shadow']: base.alpha_composite(res['world_shadow'][n][0])
             base.alpha_composite(i); im.append(base)
-        cell = (max(i.width for i in im), max(i.height for i in im)); contact_sheet(im, 6, cell).save('/tmp/lemonauts/visual-preview/world_props_preview.png')
+        pv = os.path.join(os.path.dirname(__file__), '..', 'visual-preview'); os.makedirs(pv, exist_ok=True)
+        cell = (max(i.width for i in im), max(i.height for i in im)); contact_sheet(im, 6, cell).save(os.path.join(pv, 'world_props_preview.png'))
         fa = [res['fauna'][n][0] for n in ('strawberry_0_0', 'strawberry_0_3', 'strawberry_2_4', 'ptero_0_0', 'ptero_0_3', 'ptero_2_6', 'amoeba_0_0', 'amoeba_0_6', 'amoeba_1_3') if n in res['fauna']]
-        contact_sheet(fa, 5, (max(i.width for i in fa), max(i.height for i in fa))).save('/tmp/lemonauts/visual-preview/fauna_preview.png'); print('done', round(time.time() - t0))
+        contact_sheet(fa, 5, (max(i.width for i in fa), max(i.height for i in fa))).save(os.path.join(pv, 'fauna_preview.png')); print('done', round(time.time() - t0))

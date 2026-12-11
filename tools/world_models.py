@@ -41,38 +41,58 @@ def displaced(S_, amp, scale, seed, ridged=False):
     return P + (P - c) * (amp * (n - 0.5))[..., None]
 
 # ----------------------------------------------------------------------------- flora
-def cycad(seed=0, height=1.0, fronds=11):
+def cycad(seed=0, height=1.0, fronds=13):
+    """Lush candy-world palm: ringed flared trunk, dense pinnate fronds in three tiers,
+    upright crown spears and a glossy candy-coconut cluster. Reads as a full fountain
+    silhouette at the 96px tile scale (v0.2 remake; the old sparse spike crown was below bar)."""
     r = RS(seed); out = []
-    lean = r.uniform(-0.12, 0.12, 2)
-    path = cr_spline([[0, 0, 0], [lean[0] * 0.5, lean[1] * 0.5, height * 0.5], [lean[0], lean[1], height]], 40)
-    tr = tube(path, lambda t: 0.17 - 0.05 * t + 0.03 * np.exp(-t * 14), nu=36, nv=40)
+    lean = r.uniform(-0.10, 0.10, 2)
+    path = cr_spline([[0, 0, 0], [lean[0] * 0.4, lean[1] * 0.4, height * 0.45], [lean[0] * 0.85, lean[1] * 0.85, height * 0.82], [lean[0], lean[1], height]], 48)
+    tr = tube(path, lambda t: 0.150 - 0.040 * t + 0.055 * np.exp(-t * 10), nu=40, nv=56)
     def bark(L, uv):
-        a = np.arctan2(L[..., 1], L[..., 0]); dia = np.abs(np.sin(a * 7 + L[..., 2] * 17)) * np.abs(np.sin(a * 7 - L[..., 2] * 17))
-        c = np.array([0.36, 0.24, 0.14]) * (0.65 + 0.7 * dia[..., None]); return c * (0.9 + 0.2 * fbm(L * 20, 2, seed)[..., None])
-    tr.color(bark).mat(spec=0.12, gloss=10, wrap=0.4).bump(50, 0.5, 2, seed); out.append(tr)
+        z = L[..., 2]; a = np.arctan2(L[..., 1], L[..., 0])
+        rings = np.abs(np.sin(z * 24 + 0.7 * np.sin(a * 3 + seed))) ** 0.6
+        dia = np.abs(np.sin(a * 8 + z * 9)) * np.abs(np.sin(a * 8 - z * 9))
+        c = np.array([0.47, 0.31, 0.18]) * (0.60 + 0.52 * rings[..., None]) + np.array([0.10, 0.06, 0.02]) * dia[..., None]
+        return c * (0.88 + 0.24 * fbm(L * 18, 2, seed)[..., None])
+    tr.color(bark).mat(spec=0.14, gloss=12, wrap=0.45).bump(46, 0.5, 2, seed); out.append(tr)
     top = path[-1]
+    # upright young spears at the crown centre
+    for i in range(3):
+        yaw = i * 2.1 + r.uniform(-0.3, 0.3)
+        lf = leaf(0.36, 0.055, 0.35, nu=8, nv=24, droop=0.18)
+        lf.color(lambda L, uv: np.array([0.30, 0.62, 0.14]) * (1 - uv[..., 1:2]) + np.array([0.62, 0.90, 0.28]) * uv[..., 1:2] + np.array([0.22, 0.24, 0.07]) * np.exp(-((uv[..., 0:1] - 0.5) / 0.09) ** 2))
+        lf.mat(spec=0.5, gloss=45, wrap=0.6, sss=0.5)
+        lf.xf(rot(0, -1.20 + i * 0.14, yaw), top); out.append(lf)
     for i in range(fronds):
-        yaw = i * 2 * math.pi / fronds * 1.0 + r.uniform(-0.2, 0.2) + (0.3 if i % 2 else 0)
-        elev = 0.62 - 0.55 * (i % 3) / 2.0 + r.uniform(-0.08, 0.08); Ln = r.uniform(0.85, 1.05) * (1.0 + 0.1 * (i % 2))
-        # rachis in local frame (x outward, z up): rises then droops
-        t = np.linspace(0, 1, 30); rach = np.stack([Ln * t, 0 * t, Ln * (elev * t - 0.75 * t ** 2 * (0.7 + 0.3 * (1 - elev)))], -1)
-        rach[:, 2] += 0.04
-        rt = tube(rach, lambda tt: 0.016 * (1 - 0.7 * tt) + 0.003, nu=10, nv=30).color((0.30, 0.45, 0.14)).mat(spec=0.2, gloss=20)
+        yaw = i * 2 * math.pi / fronds + r.uniform(-0.13, 0.13) + (0.16 if i % 2 else 0)
+        tier = i % 3
+        elev = (0.85, 0.60, 0.38)[tier] + r.uniform(-0.06, 0.06)
+        Ln = r.uniform(0.94, 1.14) * (1.0 + 0.08 * (i % 2))
+        t = np.linspace(0, 1, 36)
+        droop = 0.60 + 0.22 * (2 - tier) / 2.0
+        rach = np.stack([Ln * t, 0 * t, Ln * (elev * t - droop * t ** 2)], -1); rach[:, 2] += 0.05
+        rt = tube(rach, lambda tt: 0.020 * (1 - 0.75 * tt) + 0.004, nu=10, nv=36).color((0.34, 0.52, 0.16)).mat(spec=0.25, gloss=22)
         parts = [rt]; T = np.gradient(rach, axis=0); T /= np.linalg.norm(T, axis=1, keepdims=True)
-        for k in range(16):
-            tt = 0.10 + 0.88 * k / 15.0; i0 = int(tt * 29); p = rach[i0]; tg = T[i0]
-            ll = 0.24 * (1 - 0.65 * tt) * (0.8 + 0.2 * math.sin(tt * 3)) + 0.04
+        NL = 20
+        for k in range(NL):
+            tt = 0.06 + 0.92 * k / (NL - 1.0); i0 = min(int(tt * 35), 35); p = rach[i0]; tg = T[i0]
+            ll = 0.30 * (1 - 0.72 * tt) ** 0.85 * (0.88 + 0.24 * math.sin(tt * 7 + i)) + 0.05
+            wd = 0.042 + 0.022 * (1 - tt)
             for sd in (-1, 1):
-                d = unit(np.array([tg[0] * 0.55, sd * 1.0, tg[2] * 0.55 - 0.38]))
-                lf = leaf(ll, 0.024 + 0.012 * (1 - tt), 0.25, nu=5, nv=12)
-                lf.color(lambda L, uv, k=k: np.array([0.13, 0.42, 0.10]) * (1 - uv[..., 1:2]) + np.array([0.40, 0.72, 0.17]) * uv[..., 1:2] + np.array([0.18, 0.2, 0.05]) * np.exp(-((uv[..., 0:1] - 0.5) / 0.08) ** 2))
-                lf.mat(spec=0.45, gloss=40, wrap=0.55, sss=0.45)
+                d = unit(np.array([tg[0] * 0.45 + 0.18, sd * 1.0, tg[2] * 0.45 - 0.30]))
+                lf = leaf(ll, wd, 0.22, nu=4, nv=10, droop=0.55)
+                lf.color(lambda L, uv: np.array([0.16, 0.46, 0.10]) * (1 - uv[..., 1:2]) + np.array([0.52, 0.84, 0.22]) * uv[..., 1:2] + np.array([0.20, 0.22, 0.06]) * np.exp(-((uv[..., 0:1] - 0.5) / 0.10) ** 2))
+                lf.mat(spec=0.5, gloss=42, wrap=0.6, sss=0.5)
                 Rl = frame_R(d, up=(0, 0, 1)); lf.xf(Rl, p); parts.append(lf)
         put(parts, yaw, top); out += parts
-    # cone seeds at crown
-    for i in range(4):
-        a = i * 1.6; c = ellipsoid((0.08 * math.cos(a) + top[0], 0.08 * math.sin(a) + top[1], top[2] - 0.02), (0.05, 0.05, 0.075), 28, 22)
-        c.color((0.95, 0.50, 0.12)).mat(spec=0.5, gloss=50, wrap=0.4); out.append(c)
+    # candy-coconut cluster tucked under the crown
+    for i in range(5):
+        a = i * 1.256 + 0.4
+        c = ellipsoid((0.135 * math.cos(a) + top[0], 0.135 * math.sin(a) + top[1], top[2] - 0.095 - 0.02 * (i % 2)), (0.062, 0.062, 0.070), 30, 24)
+        col = [(0.98, 0.62, 0.12), (0.95, 0.42, 0.16), (1.0, 0.80, 0.20)][i % 3]
+        c.color(lambda L, uv, col=col: np.array(col) * (0.90 + 0.20 * fbm(L * 30, 2, seed + i)[..., None])).mat(spec=0.85, gloss=80, wrap=0.45, sss=0.3)
+        out.append(c)
     return out
 
 def gumdrop_tree(seed=0, palette=0):
@@ -339,10 +359,23 @@ def crate():
         for sy_ in (-1, 1): out.append(box_rounded((sx * 0.40, sy_ * 0.40, 0.26), (0.09, 0.09, 0.56), e=0.2, nu=24, nv=24).color((0.42, 0.26, 0.13)).mat(spec=0.3, gloss=30))
     return out
 
+def fire_stone(seed=0):
+    """Toasted marshmallow ring stone: cream body, golden-brown toasted crown."""
+    e = ellipsoid((0, 0, 0.070), (0.105, 0.092, 0.075), 48, 32)
+    P = displaced(e, 0.5, 6, seed); P[..., 2] = np.maximum(P[..., 2], 0.004)
+    s = Surf(P, closed_u=True)
+    def col(L, uv):
+        toast = np.clip((L[..., 2] - 0.045) / 0.095, 0, 1) * (0.5 + 0.5 * fbm(L * 22, 2, seed))
+        c = np.array([0.97, 0.93, 0.86]) * (1 - toast[..., None] * 0.8) + np.array([0.74, 0.46, 0.20]) * toast[..., None] * 0.8
+        return c * (0.92 + 0.16 * fbm(L * 30, 2, seed + 2)[..., None])
+    s.color(col).mat(spec=0.35, gloss=30, wrap=0.55, sss=0.25).bump(40, 0.25, 2, seed)
+    return [s]
+
 def campfire():
     out = []; r = RS(2)
     for i in range(9):
-        a = i * 2 * math.pi / 9; b = boulder(i, 0.28); put(b, a, (0.42 * math.cos(a), 0.42 * math.sin(a), 0.0)); out += b
+        a = i * 2 * math.pi / 9 + r.uniform(-0.1, 0.1)
+        b = fire_stone(i); put(b, a * 1.7, (0.42 * math.cos(a), 0.42 * math.sin(a), 0.0), r.uniform(0.9, 1.15)); out += b
     for i in range(4):
         a = i * math.pi / 2 + 0.4
         lg = tube(np.array([[0.30 * math.cos(a), 0.30 * math.sin(a), 0.05], [-0.05 * math.cos(a), -0.05 * math.sin(a), 0.22]]), 0.06, nu=18, nv=20)
