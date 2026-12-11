@@ -144,7 +144,7 @@ def sfx():
     n = int(6.0 * SR); wind = fast_bp(RS.randn(n), 180, 1400) * (0.5 + 0.5 * np.sin(np.arange(n) / SR * 2 * math.pi / 6.0 * 1) ** 2); wind += 0.15 * fast_bp(RS.randn(n), 2000, 5000) * (0.5 + 0.5 * np.sin(np.arange(n) / SR * 2 * math.pi / 3.0 + 1))
     mono('wind_loop', wind, 0.35, 0.0)
     for k in range(3):
-        n = int(0.6 * SR); t = t_(0.6); ch = np.zeros(n)
+        n = int(1.3 * SR); t = t_(1.3); ch = np.zeros(n)
         for j in range(3 + k):
             s = int((0.08 + j * (0.11 + 0.02 * k)) * SR); f0 = 3200 + 500 * k + RS.randint(-300, 300); tt = t_(0.09); f = f0 * (1 + 0.35 * np.sin(math.pi * tt / 0.09))
             ch[s:s + len(tt)] += np.sin(2 * math.pi * np.cumsum(f) / SR) * np.sin(math.pi * tt / 0.09) * 0.7

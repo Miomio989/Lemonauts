@@ -164,6 +164,7 @@ def pygame_font():
 
 # ----------------------------------------------------------------------------- icons from 3D
 def icon3d(name, parts, size=64, R=None, ss=4):
+    parts = flat(parts)
     for p in parts: p.xf(R if R is not None else np.eye(3), (0, 0, 0))
     pts = np.vstack([p.P.reshape(-1, 3)[::7] for p in parts]); sx, sy, _ = project(pts)
     w, h = sx.max() - sx.min(), sy.max() - sy.min(); k = (size - 10) / max(w, h)

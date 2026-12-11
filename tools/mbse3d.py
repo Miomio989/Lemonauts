@@ -172,7 +172,7 @@ def superq(c=(0, 0, 0), r=(1, 1, 1), e1=0.3, e2=0.3, nu=96, nv=64, **kw):
     sg = lambda x, e: np.sign(x) * np.abs(x) ** e
     if e1 < 0.35 or e2 < 0.35: nu, nv = int(nu * 1.6), int(nv * 1.6)
     th = _arc_t(lambda t: r[0] * sg(np.cos(t), e2), lambda t: r[1] * sg(np.sin(t), e2), nu, -math.pi, math.pi, closed=True)
-    ravg = 0.5 * (r[0] + r[1]); eps = 0.0015 * math.pi
+    ravg = 0.5 * (r[0] + r[1]); eps = 0.0
     ph = _arc_t(lambda t: ravg * sg(np.cos(t), e1), lambda t: r[2] * sg(np.sin(t), e1), nv, -math.pi / 2 + eps, math.pi / 2 - eps)
     TH, PH = np.meshgrid(th, ph)
     x = sg(np.cos(PH), e1) * sg(np.cos(TH), e2); y = sg(np.cos(PH), e1) * sg(np.sin(TH), e2); z = sg(np.sin(PH), e1)
@@ -218,8 +218,41 @@ def leaf(length=0.3, width=0.12, curl=0.5, twist=0.0, nu=14, nv=40, droop=0.4, *
         return np.stack([x, y, z], -1)
     s = param(f, nu, nv, two_sided=True, **kw); return s
 
-def box_rounded(c, size, e=0.12, nu=64, nv=48, **kw):
-    return superq(c, (size[0] / 2, size[1] / 2, size[2] / 2), e1=e, e2=e, nu=nu, nv=nv, **kw)
+class Multi:
+    """group of Surf behaving like one (chained material calls apply to all parts)"""
+    def __init__(self, parts): self.parts = parts
+    def _each(self, name, *a, **k):
+        for p in self.parts: getattr(p, name)(*a, **k)
+        return self
+    def color(self, *a, **k): return self._each('color', *a, **k)
+    def mat(self, *a, **k): return self._each('mat', *a, **k)
+    def bump(self, *a, **k): return self._each('bump', *a, **k)
+    def xf(self, *a, **k): return self._each('xf', *a, **k)
+    def shade_albedo(self, *a, **k): return self._each('shade_albedo', *a, **k)
+    def copy(self): return Multi([p.copy() for p in self.parts])
+
+def flat(lst):
+    out = []
+    for s in lst: out.extend(flat(s.parts) if isinstance(s, Multi) else [s])
+    return out
+
+def box_rounded(c, size, e=0.12, nu=0, nv=0, **kw):
+    """box = 6 dense flat faces + 12 rounded edge tubes (robust, hole-free)"""
+    hx, hy, hz = size[0] / 2, size[1] / 2, size[2] / 2; h = np.array([hx, hy, hz]); c = np.asarray(c, float); parts = []
+    for k in range(3):
+        a, b = [i for i in range(3) if i != k]
+        for sgn in (-1, 1):
+            ua = np.linspace(-1, 1, 26); ub = np.linspace(-1, 1, 26); A, B = np.meshgrid(ua, ub); P = np.zeros(A.shape + (3,))
+            P[..., k] = sgn * h[k]; P[..., a] = A * h[a]; P[..., b] = B * h[b]
+            parts.append(Surf(P + c, two_sided=True))
+    r = max(0.006, min(size) * 0.06)
+    for k in range(3):
+        a, b = [i for i in range(3) if i != k]
+        for sa in (-1, 1):
+            for sb in (-1, 1):
+                p0 = np.zeros(3); p1 = np.zeros(3); p0[k] = -h[k]; p1[k] = h[k]; p0[a] = p1[a] = sa * h[a]; p0[b] = p1[b] = sb * h[b]
+                parts.append(tube(np.array([p0 + c, p1 + c]), r, nu=10, nv=24, caps=True))
+    return Multi(parts)
 
 def dens(size_world, ss=4, k=1.8):
     return int(max(12, size_world * S * ss * k))
@@ -239,7 +272,7 @@ def _up(a, fu, fv, closed):
         f = (idx - i0)[None, :, None]; a = a[:, i0] * (1 - f) + a[:, i1] * f
     return a
 
-def _prep(s, ss, full=True, target=0.5):
+def _prep(s, ss, full=True, target=0.42):
     """auto-upsample the surface grid so every cell is < `target` supersampled pixels."""
     sx, sy, _ = project(s.P)
     def cell(axis):
@@ -337,6 +370,7 @@ def _softclip(c):
 
 def render(surfs, W, H, ax, ay, ss=4, ao=True, light=LIGHT, bg=None):
     """Render list of Surf -> PIL RGBA (W x H). (ax,ay)=pixel position of world origin."""
+    surfs = flat(surfs)
     Hs, Ws = H * ss, W * ss; axs, ays = ax * ss, ay * ss
     solid = [s for s in surfs if s.alpha >= 0.999]; glass = [s for s in surfs if s.alpha < 0.999]
     G, Z = _splat(solid, Hs, Ws, axs, ays, ss); G, Z = _holefill(G, Z)
@@ -356,6 +390,7 @@ def render(surfs, W, H, ax, ay, ss=4, ao=True, light=LIGHT, bg=None):
 
 def render_shadow(surfs, W, H, ax, ay, ss=2, blur=2.6, alpha=0.5, contact=0.5, L=SHADOW_L):
     """soft baked ground shadow sprite (violet) + contact occlusion."""
+    surfs = flat(surfs)
     Hs, Ws = H * ss, W * ss; m = np.zeros(Hs * Ws, np.float32); c = np.zeros(Hs * Ws, np.float32)
     for s in surfs:
         if s.alpha < 0.5: continue

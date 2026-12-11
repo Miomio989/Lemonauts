@@ -1,6 +1,10 @@
 
 v0.0.0.1:
 - The very basic implementation. It doesn't follow the quality standards of the project yet, so the improvements are required to raise the project to the professional game development standards, as per the design direction and the constraints.
+v0.1.0.0:
+- First playable isometric version (PyGame, run `python lemo.py`): one 40x40 floating-island map "Meadow Basin", a fruit-basket wagon embark with three lemons (Zippy, Tangy, Pip), RimWorld-style designations / zones / construction / jobs / needs / mood, a day-night cycle, pets and wildlife.
+- Art: key-art concepts, procedural high-poly meshes rendered to sprites by the in-house `tools/mbse3d.py` pipeline (1416 lemon animation frames, flora, wagon, buildings, fauna, baked shadows), baked painterly island ground with cliffs, gilded UI kit, 3D icons, VFX, plus synthesized SFX and music (`tools/`).
+
 ---
 [Important: do NOT change anything below this line in the following document.]
 

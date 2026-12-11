@@ -9,7 +9,7 @@ OUT = os.path.join(os.path.dirname(__file__), '..', 'assets', 'sprites')
 D8 = [k * math.pi / 4 for k in range(8)]
 
 def auto_canvas(surfs, shadow=True, margin=8):
-    pts = []
+    pts = []; surfs = flat(surfs)
     for s in surfs:
         P = s.P.reshape(-1, 3)[::max(1, s.P.size // 3 // 4000)]; pts.append(P)
         if shadow and s.alpha > 0.5:
