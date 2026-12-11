@@ -170,6 +170,7 @@ def _arc_t(fx, fy, n, t0, t1, closed=False, N=3000):
 def superq(c=(0, 0, 0), r=(1, 1, 1), e1=0.3, e2=0.3, nu=96, nv=64, **kw):
     """superellipsoid / rounded box, parameters resampled to uniform arc length so flat faces are sampled evenly."""
     sg = lambda x, e: np.sign(x) * np.abs(x) ** e
+    if e1 < 0.35 or e2 < 0.35: nu, nv = int(nu * 1.6), int(nv * 1.6)
     th = _arc_t(lambda t: r[0] * sg(np.cos(t), e2), lambda t: r[1] * sg(np.sin(t), e2), nu, -math.pi, math.pi, closed=True)
     ravg = 0.5 * (r[0] + r[1]); eps = 0.0015 * math.pi
     ph = _arc_t(lambda t: ravg * sg(np.cos(t), e1), lambda t: r[2] * sg(np.sin(t), e1), nv, -math.pi / 2 + eps, math.pi / 2 - eps)
@@ -244,9 +245,9 @@ def _prep(s, ss, full=True, target=0.5):
     def cell(axis):
         if s.P.shape[axis] < 2: return 0.0
         d = np.hypot(np.diff(sx, axis=axis), np.diff(sy, axis=axis))[::3, ::3] * ss
-        return float(np.percentile(d, 85)) if d.size else 0.0
+        return float(np.percentile(d, 98.5)) if d.size else 0.0
     fu = int(min(16, max(1, math.ceil(cell(1) / target)))); fv = int(min(16, max(1, math.ceil(cell(0) / target))))
-    while s.H * fv * s.W * fu > 3.2e6 and (fu > 1 or fv > 1):
+    while s.H * fv * s.W * fu > 4.5e6 and (fu > 1 or fv > 1):
         if fu >= fv: fu -= 1
         else: fv -= 1
     P = _up(s.P, fu, fv, s.closed_u).astype(np.float32)

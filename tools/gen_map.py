@@ -185,7 +185,7 @@ def bake(T, F):
     # ---- cliffs
     landu = land.copy(); alpha = landu.astype(np.float32)
     colr = np.zeros_like(col); filled = landu.copy(); depth_map = np.zeros((H, W), np.int16)
-    xcol = np.arange(W); hl = 34 + 90 * (n2(xcol.astype(np.float64) * 0.012, np.zeros(W), 51, 3)) ** 1.3 + 22 * np.abs(np.sin(xcol * 0.21 + 3 * n2(xcol * 0.02, np.zeros(W), 52, 2)))
+    xcol = np.arange(W); hl = 78 + 110 * (n2(xcol.astype(np.float64) * 0.012, np.zeros(W), 51, 3)) ** 1.3 + 22 * np.abs(np.sin(xcol * 0.21 + 3 * n2(xcol * 0.02, np.zeros(W), 52, 2)))
     hl = hl.astype(np.float32)[None, :]
     blur_land = np.asarray(Image.fromarray((landu * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(7)), np.float32) / 255.0
     gradx = np.zeros_like(blur_land); gradx[:, 4:-4] = blur_land[:, 8:] - blur_land[:, :-8]
@@ -204,8 +204,10 @@ def bake(T, F):
     soil = np.array([0.38, 0.25, 0.14], np.float32); rock = rock + (soil - rock) * (1 - smoothstep(0, 9, dm))[..., None] * 0.9
     shade = 1.0 + 0.30 * np.clip(gradx * 6, -1, 1); rock = rock * shade[..., None] * (1 - 0.18 * (1 - tt)[..., None] * 0)
     # vertical crack streaks
-    streak = noise3(np.stack([xcol.astype(np.float64)[None, :].repeat(H, 0) * 0.35, dm.astype(np.float64) * 0.04, np.zeros((H, W))], -1), 61)
-    rock = rock * (0.9 + 0.2 * streak[..., None].astype(np.float32))
+    dmc = dm[F_ // 2::F_, F_ // 2::F_][:ch, :cw].astype(np.float64)
+    streak = up(noise3(np.stack([SX[:dmc.shape[0], :dmc.shape[1]] * 0.35, dmc * 0.04, np.zeros_like(dmc)], -1), 61), (W, H))
+    rock = rock * (0.9 + 0.2 * streak[..., None])
+    del streak, dmc
     cal = np.clip(1 - (tt - 0.80) * 5, 0, 1)
     out = np.where(landu[..., None], col, rock)
     a_out = np.where(landu, 1.0, np.where(cliff, cal * 1.0, 0.0)).astype(np.float32)

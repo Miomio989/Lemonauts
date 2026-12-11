@@ -411,8 +411,8 @@ def _face_eyes(L, base, ea=0.075, ez=0.0, rx=0.034, rz=0.044, zc=0.0, k=1.0):
 def strawberry(yaw_expr='happy', pose=None):
     p = pose or dict(hop=0.0, squash=1.0, lean=0.0, leaf=0.0)
     tt = np.linspace(0, 1, 120); H = 0.33; R = 0.20
-    rr = R * np.sin(math.pi * np.clip(tt, 0, 1) ** 1.45) ** 0.9 + 0.0
-    z = 0.05 + H * tt
+    rr = R * np.sin(math.pi * np.clip(tt, 0, 1) ** 1.15) ** 0.72
+    z = 0.06 + H * tt
     body = lathe(rr, z, 150)
     def col(L, uv):
         a = np.arctan2(L[..., 1], L[..., 0]); zz = L[..., 2]
@@ -444,7 +444,7 @@ def strawberry(yaw_expr='happy', pose=None):
     for m in parts:
         m.xf(np.diag([1 / math.sqrt(p['squash']), 1 / math.sqrt(p['squash']), p['squash']]), (0, 0, 0)); out.append(m)
     for s in (-1, 1):
-        ft = ellipsoid((0.05, s * 0.09, 0.025), (0.065, 0.045, 0.03), 28, 20).color((0.95, 0.85, 0.65)).mat(spec=0.3, gloss=30, wrap=0.5)
+        ft = ellipsoid((0.06, s * 0.062, 0.035), (0.075, 0.05, 0.04), 28, 20).color((0.95, 0.85, 0.65)).mat(spec=0.3, gloss=30, wrap=0.5)
         ft.xf(None, (0, 0, p.get('foot', 0) * (1 if s > 0 else -1))); out.append(ft)
     for m in out: m.xf(roty(p['lean']), (0, 0, p['hop']))
     return out
